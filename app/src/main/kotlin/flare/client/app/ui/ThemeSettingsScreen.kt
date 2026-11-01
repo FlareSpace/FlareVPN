@@ -65,6 +65,7 @@ import flare.client.app.ui.theme.FlareTheme
 @Composable
 fun ThemeSettingsScreen(
     themeMode: Int,
+    backgroundStyle: Int,
     appearanceType: Int,
     backgroundType: Int,
     isAnimationEnabled: Boolean,
@@ -75,6 +76,7 @@ fun ThemeSettingsScreen(
     isChangeLaunchButtonColorEnabled: Boolean,
     onBack: () -> Unit,
     onThemeClick: (Int) -> Unit,
+    onBackgroundStyleClick: (Int) -> Unit,
     onAppearanceTypeClick: (Int) -> Unit,
     onBackgroundTypeClick: (Int) -> Unit,
     onAnimationToggle: (Boolean) -> Unit,
@@ -142,11 +144,38 @@ fun ThemeSettingsScreen(
 
                     DividerItem()
 
+                    SettingsItem(
+                        label = I18n.strings.settings_bg_style_label,
+                        value = when (backgroundStyle) {
+                            flare.client.app.data.SettingsManager.BG_STYLE_NEUTRAL -> I18n.strings.settings_bg_style_neutral
+                            flare.client.app.data.SettingsManager.BG_STYLE_AMOLED -> I18n.strings.settings_bg_style_amoled
+                            else -> I18n.strings.settings_bg_style_tinted
+                        },
+                        accentColor = colors.accent,
+                        menuItems = listOf(
+                            flare.client.app.util.GlassUtils.MenuItem(flare.client.app.data.SettingsManager.BG_STYLE_TINTED, I18n.strings.settings_bg_style_tinted) {
+                                onBackgroundStyleClick(flare.client.app.data.SettingsManager.BG_STYLE_TINTED)
+                            },
+                            flare.client.app.util.GlassUtils.MenuItem(flare.client.app.data.SettingsManager.BG_STYLE_NEUTRAL, I18n.strings.settings_bg_style_neutral) {
+                                onBackgroundStyleClick(flare.client.app.data.SettingsManager.BG_STYLE_NEUTRAL)
+                            },
+                            flare.client.app.util.GlassUtils.MenuItem(flare.client.app.data.SettingsManager.BG_STYLE_AMOLED, I18n.strings.settings_bg_style_amoled) {
+                                onBackgroundStyleClick(flare.client.app.data.SettingsManager.BG_STYLE_AMOLED)
+                            }
+                        ),
+                        hazeState = hazeState,
+                        isTop = false,
+                        isBottom = false
+                    )
+
+                    DividerItem()
+
                     SettingsToggleItem(
                         label = I18n.strings.settings_label_custom_color,
                         checked = isCustomColorEnabled,
                         accentColor = colors.accent,
                         onCheckedChange = onCustomColorToggle,
+                        isTop = false,
                         isBottom = !isCustomColorEnabled,
                         isMiddle = isCustomColorEnabled
                     )

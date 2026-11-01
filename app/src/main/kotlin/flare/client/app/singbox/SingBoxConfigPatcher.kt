@@ -105,6 +105,7 @@ object SingBoxConfigPatcher {
                 if (dns != null) {
                     dns.remove("independent_cache")
                     dns.put("optimistic", true)
+                    dns.put("timeout", "4s")
                 }
                 val servers = dns?.optJSONArray("servers")
                 val outbounds = obj.optJSONArray("outbounds")
@@ -338,95 +339,120 @@ object SingBoxConfigPatcher {
                 }
             }
 
-            val dnsUrl = when (settings.remoteDnsMode) {
-                "cloudflare_doh" -> "https://1.1.1.1/dns-query"
-                "adguard_doh" -> "https://94.140.14.14/dns-query"
-                "google_dot" -> "tls://dns.google"
-                "custom" -> settings.remoteDnsUrl
-                else -> ""
-            }
-            if (dnsUrl.isNotBlank()) {
-                val dns = obj.optJSONObject("dns")
-                if (dns != null) {
-                    val servers = dns.optJSONArray("servers")
-                    if (servers != null) {
-                        for (i in 0 until servers.length()) {
-                            val server = servers.optJSONObject(i)
-                            if (server != null && server.optString("tag") == "dns-remote") {
+            val primaryDnsUrl = resolveDnsUrl(settings.remoteDnsMode, settings.remoteDnsType, settings.remoteDnsUrl)
+            val isParallelDns = settings.isParallelDnsEnabled
+            val secondaryDnsUrl = if (isParallelDns) {
+                var sec = resolveDnsUrl(settings.secondaryRemoteDnsMode, settings.secondaryRemoteDnsType, settings.secondaryRemoteDnsUrl)
+                if (sec.isBlank() || sec == primaryDnsUrl) {
+                    sec = if (primaryDnsUrl.contains("google")) "https://1.1.1.1/dns-query" else "https://dns.google/dns-query"
+                }
+                sec
+            } else ""
+
+            val dnsObj = obj.optJSONObject("dns")
+            if (dnsObj != null) {
+                val servers = dnsObj.optJSONArray("servers") ?: JSONArray().also { dnsObj.put("servers", it) }
+
+                
+                if (primaryDnsUrl.isNotBlank()) {
+                    var foundPrimary = false
+                    for (i in 0 until servers.length()) {
+                        val server = servers.optJSONObject(i) ?: continue
+                        if (server.optString("tag") == "dns-remote") {
+                            server.remove("type")
+                            server.remove("server")
+                            server.remove("server_port")
+                            server.remove("path")
+                            server.remove("responses")
+                            server.put("address", primaryDnsUrl)
+                            server.put("detour", primaryProxyTag)
+                            server.put("domain_resolver", "dns-direct")
+                            V2RayConfigConverter.migrateDnsServerObject(server)
+                            foundPrimary = true
+                            Log.i(TAG, "injectAdvancedSettings: overridden dns-remote address to $primaryDnsUrl")
+                            break
+                        }
+                    }
+                    if (!foundPrimary) {
+                        val primaryServer = JSONObject().apply {
+                            put("tag", "dns-remote")
+                            put("address", primaryDnsUrl)
+                            put("detour", primaryProxyTag)
+                            put("domain_resolver", "dns-direct")
+                        }
+                        V2RayConfigConverter.migrateDnsServerObject(primaryServer)
+                        servers.put(primaryServer)
+                    }
+                } else {
+                    for (i in 0 until servers.length()) {
+                        val server = servers.optJSONObject(i) ?: continue
+                        if (server.optString("tag") == "dns-remote") {
+                            server.put("domain_resolver", "dns-direct")
+                            val currentType = server.optString("type", "")
+                            val currentServer = server.optString("server", "")
+                            if (currentType == "udp" || currentType == "tcp") {
                                 server.remove("type")
                                 server.remove("server")
                                 server.remove("server_port")
                                 server.remove("path")
                                 server.remove("responses")
-                                server.remove("domain_resolver")
-                                
-                                server.put("address", dnsUrl)
+                                server.put("address", "https://$currentServer/dns-query")
                                 V2RayConfigConverter.migrateDnsServerObject(server)
-                                Log.i(
-                                        TAG,
-                                        "injectAdvancedSettings: overridden dns-remote address to $dnsUrl"
-                                )
-                                break
+                                Log.i(TAG, "injectAdvancedSettings: converted auto dns-remote to DoH")
                             }
-                        }
-                    }
-                }
-            } else {
-                val isDohEnabled = settings.isRemoteDnsDohEnabled
-                val dns = obj.optJSONObject("dns")
-                if (dns != null) {
-                    val servers = dns.optJSONArray("servers")
-                    if (servers != null) {
-                        for (i in 0 until servers.length()) {
-                            val server = servers.optJSONObject(i) ?: continue
-                            if (server.optString("tag") == "dns-remote") {
-                                val currentType = server.optString("type", "")
-                                val currentServer = server.optString("server", "")
-                                
-                                if (isDohEnabled) {
-                                    if (currentType == "udp" || currentType == "tcp") {
-                                        server.remove("type")
-                                        server.remove("server")
-                                        server.remove("server_port")
-                                        server.remove("path")
-                                        server.remove("responses")
-                                        server.remove("domain_resolver")
-                                        server.put("address", "https://$currentServer/dns-query")
-                                        V2RayConfigConverter.migrateDnsServerObject(server)
-                                        Log.i(TAG, "injectAdvancedSettings: converted dns-remote to DoH")
-                                    }
-                                } else {
-                                    if (currentType != "udp") {
-                                        server.put("type", "udp")
-                                        server.remove("path")
-                                        Log.i(TAG, "injectAdvancedSettings: converted dns-remote to udp")
-                                    }
-                                }
-                                break
-                            }
-                        }
-                    }
-                }
-            }
-
-            val isStrictlyTun = settings.isRemoteDnsStrictlyTun
-            val dnsObj = obj.optJSONObject("dns")
-            if (dnsObj != null) {
-                val servers = dnsObj.optJSONArray("servers")
-                if (servers != null) {
-                    for (i in 0 until servers.length()) {
-                        val server = servers.optJSONObject(i) ?: continue
-                        if (server.optString("tag") == "dns-remote") {
-                            server.put("domain_resolver", "dns-direct")
                             break
                         }
                     }
                 }
+
+                
+                if (isParallelDns && secondaryDnsUrl.isNotBlank()) {
+                    var foundSecondary = false
+                    for (i in 0 until servers.length()) {
+                        val server = servers.optJSONObject(i) ?: continue
+                        if (server.optString("tag") == "dns-remote-secondary") {
+                            server.remove("type")
+                            server.remove("server")
+                            server.remove("server_port")
+                            server.remove("path")
+                            server.remove("responses")
+                            server.put("address", secondaryDnsUrl)
+                            server.put("detour", primaryProxyTag)
+                            server.put("domain_resolver", "dns-direct")
+                            V2RayConfigConverter.migrateDnsServerObject(server)
+                            foundSecondary = true
+                            Log.i(TAG, "injectAdvancedSettings: overridden dns-remote-secondary address to $secondaryDnsUrl")
+                            break
+                        }
+                    }
+                    if (!foundSecondary) {
+                        val secServer = JSONObject().apply {
+                            put("tag", "dns-remote-secondary")
+                            put("address", secondaryDnsUrl)
+                            put("detour", primaryProxyTag)
+                            put("domain_resolver", "dns-direct")
+                        }
+                        V2RayConfigConverter.migrateDnsServerObject(secServer)
+                        servers.put(secServer)
+                        Log.i(TAG, "injectAdvancedSettings: added dns-remote-secondary server ($secondaryDnsUrl)")
+                    }
+                } else {
+                    val newServers = JSONArray()
+                    for (i in 0 until servers.length()) {
+                        val s = servers.optJSONObject(i) ?: continue
+                        if (s.optString("tag") != "dns-remote-secondary") {
+                            newServers.put(s)
+                        }
+                    }
+                    dnsObj.put("servers", newServers)
+                }
+
                 val route = obj.optJSONObject("route")
                 if (route != null) {
                     route.put("default_domain_resolver", "dns-direct")
                 }
 
+                val isStrictlyTun = settings.isRemoteDnsStrictlyTun
                 if (isStrictlyTun) {
                     dnsObj.put("final", "dns-remote")
                     Log.i(TAG, "injectAdvancedSettings: applied strictly TUN mode for DNS (final = dns-remote)")
@@ -443,14 +469,10 @@ object SingBoxConfigPatcher {
                     if (inb.optString("type") == "tun") {
                         inb.put("mtu", mtuValue)
                         inb.put("stack", stackValue)
-                        val mapping = inb.optString("udp_mapping")
-                        if (mapping.isNotEmpty() && mapping != "endpoint_independent" && mapping != "address_dependent" && mapping != "address_and_port_dependent") {
-                            inb.remove("udp_mapping")
-                        }
-                        inb.remove("udp_nat_max")
+                        inb.put("dns_mode", "hijack")
                         Log.i(
                                 TAG,
-                                "injectAdvancedSettings: set TUN mtu=$mtuValue, stack=$stackValue"
+                                "injectAdvancedSettings: set TUN mtu=$mtuValue, stack=$stackValue, dns_mode=hijack"
                         )
                         break
                     }
@@ -512,6 +534,59 @@ object SingBoxConfigPatcher {
                 }
             }
 
+            if (dnsObj != null) {
+                val dnsRules = dnsObj.optJSONArray("rules") ?: JSONArray().also { dnsObj.put("rules", it) }
+                val filteredRules = JSONArray()
+                for (i in 0 until dnsRules.length()) {
+                    val r = dnsRules.optJSONObject(i) ?: continue
+                    val tag = r.optString("tag")
+                    val mr = r.optString("match_response")
+                    if (tag == "resp_primary" || tag == "resp_secondary" || mr == "resp_primary" || mr == "resp_secondary") {
+                        continue
+                    }
+                    if (r.optString("server") == "dns-remote") {
+                        r.put("remove_client_subnet", true)
+                    }
+                    filteredRules.put(r)
+                }
+
+                if (isParallelDns && secondaryDnsUrl.isNotBlank()) {
+                    filteredRules.put(
+                        JSONObject().apply {
+                            put("action", "evaluate")
+                            put("server", "dns-remote")
+                            put("tag", "resp_primary")
+                            put("remove_client_subnet", true)
+                        }
+                    )
+                    filteredRules.put(
+                        JSONObject().apply {
+                            put("action", "evaluate")
+                            put("server", "dns-remote-secondary")
+                            put("tag", "resp_secondary")
+                            put("speculative", true)
+                            put("remove_client_subnet", true)
+                        }
+                    )
+                    filteredRules.put(
+                        JSONObject().apply {
+                            put("match_response", "resp_primary")
+                            put("action", "respond")
+                            put("race", true)
+                        }
+                    )
+                    filteredRules.put(
+                        JSONObject().apply {
+                            put("match_response", "resp_secondary")
+                            put("action", "respond")
+                            put("race", true)
+                        }
+                    )
+                    Log.i(TAG, "injectAdvancedSettings: injected Parallel DNS race rules (dns-remote vs dns-remote-secondary)")
+                }
+                dnsObj.put("rules", filteredRules)
+            }
+
             val outbounds =
                     obj.optJSONArray("outbounds") ?: return obj.toString().replace("\\/", "/")
 
@@ -520,11 +595,12 @@ object SingBoxConfigPatcher {
                 val ob = outbounds.optJSONObject(i) ?: continue
                 val type = ob.optString("type")
                 if (type == "hysteria2") {
-                    if (!isChromeParrotEnabled || ob.optBoolean("disable_chrome_parrot", false)) {
+                    if (!isChromeParrotEnabled) {
                         ob.put("disable_chrome_parrot", true)
                         Log.i(TAG, "injectAdvancedSettings: set disable_chrome_parrot for '${ob.optString("tag")}'")
                     } else {
                         ob.remove("disable_chrome_parrot")
+                        Log.i(TAG, "injectAdvancedSettings: enabled chrome_parrot for '${ob.optString("tag")}'")
                     }
                 }
                 if (type != "urltest" && type != "selector" && type != "direct" && type != "block" && type != "dns") {
@@ -735,5 +811,30 @@ object SingBoxConfigPatcher {
             put("path", absolutePath)
         })
         Log.i(TAG, "ensureRuleSetDef: added definition for '$tag'")
+    }
+
+    private fun resolveDnsUrl(mode: String, type: String, customUrl: String): String {
+        return when (mode) {
+            "cloudflare", "cloudflare_doh" -> when (type) {
+                "dot" -> "tls://1.1.1.1"
+                else -> "https://1.1.1.1/dns-query"
+            }
+            "adguard", "adguard_doh" -> when (type) {
+                "dot" -> "tls://94.140.14.14"
+                "doq" -> "quic://dns.adguard-dns.com"
+                else -> "https://94.140.14.14/dns-query"
+            }
+            "google", "google_dot" -> when (type) {
+                "dot" -> "tls://dns.google"
+                else -> "https://dns.google/dns-query"
+            }
+            "quad9" -> when (type) {
+                "dot" -> "tls://dns.quad9.net"
+                "doq" -> "quic://dns.quad9.net"
+                else -> "https://dns.quad9.net/dns-query"
+            }
+            "custom" -> customUrl.trim()
+            else -> ""
+        }
     }
 }

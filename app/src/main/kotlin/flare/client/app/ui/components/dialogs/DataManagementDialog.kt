@@ -47,12 +47,12 @@ import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import androidx.compose.ui.window.DialogWindowProvider
+import dev.chrisbanes.haze.HazeInput
 import dev.chrisbanes.haze.HazeState
-import dev.chrisbanes.haze.HazeStyle
-import dev.chrisbanes.haze.HazeTint
-import dev.chrisbanes.haze.hazeEffect
-import dev.chrisbanes.haze.materials.HazeMaterials
-import dev.chrisbanes.haze.materials.ExperimentalHazeMaterialsApi
+import dev.chrisbanes.haze.blur.HazeBlurStyle
+import dev.chrisbanes.haze.blur.HazeColorEffect
+import dev.chrisbanes.haze.blur.hazeBlur
+import dev.chrisbanes.haze.blur.materials.HazeMaterials
 import flare.client.app.R
 import flare.client.app.data.db.AppDatabase
 import flare.client.app.ui.i18n.I18n
@@ -147,7 +147,6 @@ fun restoreSharedPreferencesFromXml(context: Context, xmlFile: File) {
     }
 }
 
-@OptIn(ExperimentalHazeMaterialsApi::class)
 @Composable
 fun DataManagementDialog(
     onDismissRequest: () -> Unit,
@@ -376,20 +375,21 @@ fun DataManagementDialog(
                     .let {
                         if (hazeState != null) {
                             val isDark = FlareTheme.colors.isDark
-                            val baseStyle = HazeMaterials.thin()
-                            val baseAlpha = baseStyle.tints.firstOrNull()?.color?.alpha ?: 0.30f
-                            val lightTint = baseStyle.tints.firstOrNull()?.color
-                                ?: Color.White.copy(alpha = 0.30f)
-                            val darkTint = Color(0xFF1A1A1A).copy(alpha = baseAlpha)
-                            val dialogStyle = HazeStyle(
-                                blurRadius  = baseStyle.blurRadius,
-                                tints       = listOf(HazeTint(color = if (isDark) darkTint else lightTint)),
-                                noiseFactor = 0f
-                            )
-                            it.background(if (flare.client.app.ui.theme.FlareTheme.effects.isBlurEnabled) androidx.compose.ui.graphics.Color.Transparent else flare.client.app.ui.theme.FlareTheme.colors.bgItem.copy(alpha = 0.95f)).hazeEffect(
-                                state = hazeState,
-                                style = dialogStyle
-                            )
+                            val darkTint = Color(0xFF1A1A1A).copy(alpha = 0.30f)
+                            val lightTint = Color.White.copy(alpha = 0.30f)
+                            val dialogStyle = HazeMaterials.thin().then {
+                                colorEffects(listOf(HazeColorEffect.tint(if (isDark) darkTint else lightTint)))
+                                noiseFactor(0f)
+                            }
+                            it.background(if (flare.client.app.ui.theme.FlareTheme.effects.isBlurEnabled) androidx.compose.ui.graphics.Color.Transparent else flare.client.app.ui.theme.FlareTheme.colors.bgItem.copy(alpha = 0.95f))
+                                .let { modifier ->
+                                    if (flare.client.app.ui.theme.FlareTheme.effects.isBlurEnabled) {
+                                        modifier.hazeBlur(
+                                            input = HazeInput.Sources(hazeState),
+                                            style = dialogStyle
+                                        )
+                                    } else modifier
+                                }
                         } else {
                             it.background(FlareTheme.colors.dialogGlassFill)
                         }

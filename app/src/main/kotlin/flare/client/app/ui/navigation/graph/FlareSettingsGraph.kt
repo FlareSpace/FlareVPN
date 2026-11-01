@@ -214,9 +214,25 @@ internal fun NavGraphBuilder.flareSettingsGraph(
                 muxPadding = settingsViewModel.composeMuxPadding,
                 onMuxPaddingClick = onMuxPaddingClick,
                 remoteDnsMode = settingsViewModel.composeRemoteDnsMode,
-                onRemoteDnsModeClick = {
-                    settings.remoteDnsMode = it
-                    settingsViewModel.composeRemoteDnsMode = it
+                onRemoteDnsModeClick = { mode ->
+                    settings.remoteDnsMode = mode
+                    settingsViewModel.composeRemoteDnsMode = mode
+                    val supported = flare.client.app.data.SettingsManager.getSupportedDnsTypes(mode)
+                    if (settingsViewModel.composeRemoteDnsType !in supported) {
+                        val fallbackType = supported.firstOrNull() ?: "doh"
+                        settings.remoteDnsType = fallbackType
+                        settingsViewModel.composeRemoteDnsType = fallbackType
+                        settings.isRemoteDnsDohEnabled = (fallbackType == "doh")
+                        settingsViewModel.composeIsRemoteDnsDohEnabled = (fallbackType == "doh")
+                    }
+                    onRestartRequired()
+                },
+                remoteDnsType = settingsViewModel.composeRemoteDnsType,
+                onRemoteDnsTypeClick = { type ->
+                    settings.remoteDnsType = type
+                    settingsViewModel.composeRemoteDnsType = type
+                    settings.isRemoteDnsDohEnabled = (type == "doh")
+                    settingsViewModel.composeIsRemoteDnsDohEnabled = (type == "doh")
                     onRestartRequired()
                 },
                 remoteDnsUrl = settingsViewModel.composeRemoteDnsUrl,
@@ -235,6 +251,36 @@ internal fun NavGraphBuilder.flareSettingsGraph(
                 onRemoteDnsStrictlyTunChange = {
                     settings.isRemoteDnsStrictlyTun = it
                     settingsViewModel.composeIsRemoteDnsStrictlyTun = it
+                    onRestartRequired()
+                },
+                isParallelDnsEnabled = settingsViewModel.composeIsParallelDnsEnabled,
+                onParallelDnsChange = {
+                    settings.isParallelDnsEnabled = it
+                    settingsViewModel.composeIsParallelDnsEnabled = it
+                    onRestartRequired()
+                },
+                secondaryRemoteDnsMode = settingsViewModel.composeSecondaryRemoteDnsMode,
+                onSecondaryRemoteDnsModeClick = { mode ->
+                    settings.secondaryRemoteDnsMode = mode
+                    settingsViewModel.composeSecondaryRemoteDnsMode = mode
+                    val supported = flare.client.app.data.SettingsManager.getSupportedDnsTypes(mode)
+                    if (settingsViewModel.composeSecondaryRemoteDnsType !in supported) {
+                        val fallbackType = supported.firstOrNull() ?: "doh"
+                        settings.secondaryRemoteDnsType = fallbackType
+                        settingsViewModel.composeSecondaryRemoteDnsType = fallbackType
+                    }
+                    onRestartRequired()
+                },
+                secondaryRemoteDnsType = settingsViewModel.composeSecondaryRemoteDnsType,
+                onSecondaryRemoteDnsTypeClick = { type ->
+                    settings.secondaryRemoteDnsType = type
+                    settingsViewModel.composeSecondaryRemoteDnsType = type
+                    onRestartRequired()
+                },
+                secondaryRemoteDnsUrl = settingsViewModel.composeSecondaryRemoteDnsUrl,
+                onSecondaryRemoteDnsUrlChange = {
+                    settings.secondaryRemoteDnsUrl = it
+                    settingsViewModel.composeSecondaryRemoteDnsUrl = it
                     onRestartRequired()
                 },
                 isFakeIpEnabled = settingsViewModel.composeIsFakeIpEnabled,
@@ -481,6 +527,7 @@ internal fun NavGraphBuilder.flareSettingsGraph(
         ) { localHazeState ->
             ThemeSettingsScreen(
                 themeMode = settingsViewModel.composeThemeMode,
+                backgroundStyle = settingsViewModel.composeBackgroundStyle,
                 appearanceType = settingsViewModel.composeAppearanceType,
                 backgroundType = settingsViewModel.composeBackgroundType,
                 isAnimationEnabled = settingsViewModel.composeIsAnimationEnabled,
@@ -491,6 +538,10 @@ internal fun NavGraphBuilder.flareSettingsGraph(
                 isChangeLaunchButtonColorEnabled = settingsViewModel.composeIsChangeLaunchButtonColorEnabled,
                 onBack = { navController.popBackStack() },
                 onThemeClick = onThemeClick,
+                onBackgroundStyleClick = {
+                    settings.backgroundStyle = it
+                    settingsViewModel.composeBackgroundStyle = it
+                },
                 onAppearanceTypeClick = {
                     settings.appearanceType = it
                     settingsViewModel.composeAppearanceType = it

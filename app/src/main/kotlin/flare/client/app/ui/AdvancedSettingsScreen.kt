@@ -70,26 +70,35 @@ fun AdvancedSettingsScreen(
 
     remoteDnsMode: String,
     onRemoteDnsModeClick: (String) -> Unit,
+    remoteDnsType: String = "doh",
+    onRemoteDnsTypeClick: (String) -> Unit = {},
     remoteDnsUrl: String,
     onRemoteDnsUrlChange: (String) -> Unit,
 
-    isRemoteDnsDohEnabled: Boolean,
-    onRemoteDnsDohChange: (Boolean) -> Unit,
+    isRemoteDnsDohEnabled: Boolean = true,
+    onRemoteDnsDohChange: (Boolean) -> Unit = {},
 
     isRemoteDnsStrictlyTun: Boolean,
     onRemoteDnsStrictlyTunChange: (Boolean) -> Unit,
 
-    
+    isParallelDnsEnabled: Boolean = true,
+    onParallelDnsChange: (Boolean) -> Unit = {},
+    secondaryRemoteDnsMode: String = "google",
+    onSecondaryRemoteDnsModeClick: (String) -> Unit = {},
+    secondaryRemoteDnsType: String = "doh",
+    onSecondaryRemoteDnsTypeClick: (String) -> Unit = {},
+    secondaryRemoteDnsUrl: String = "",
+    onSecondaryRemoteDnsUrlChange: (String) -> Unit = {},
+
     isFakeIpEnabled: Boolean,
     onFakeIpChange: (Boolean) -> Unit,
 
-    
     mtu: String,
     onMtuChange: (String) -> Unit,
 
-    
     tunStack: String,
     onTunStackClick: (String) -> Unit,
+
 
     isResetChainOnDisconnect: Boolean,
     onResetChainOnDisconnectChange: (Boolean) -> Unit,
@@ -138,10 +147,11 @@ fun AdvancedSettingsScreen(
 
     val remoteDnsModeOptions = listOf(
         I18n.strings.option_auto to "auto",
-        I18n.strings.dns_preset_cloudflare to "cloudflare_doh",
-        I18n.strings.dns_preset_adguard to "adguard_doh",
-        I18n.strings.dns_preset_google to "google_dot",
-        I18n.strings.option_custom to "custom"
+        I18n.strings.dns_preset_cloudflare to "cloudflare",
+        I18n.strings.dns_preset_adguard to "adguard",
+        I18n.strings.dns_preset_google to "google",
+        I18n.strings.dns_preset_quad9 to "quad9",
+        I18n.strings.dns_preset_custom to "custom"
     )
 
     val fingerprintOptions = listOf(
@@ -355,10 +365,11 @@ fun AdvancedSettingsScreen(
                 Column(modifier = Modifier.clip(RoundedCornerShape(20.dp))) {
                     val currentDnsModeLabel = when (remoteDnsMode) {
                         "auto" -> I18n.strings.option_auto
-                        "cloudflare_doh" -> I18n.strings.dns_preset_cloudflare
-                        "adguard_doh" -> I18n.strings.dns_preset_adguard
-                        "google_dot" -> I18n.strings.dns_preset_google
-                        "custom" -> I18n.strings.option_custom
+                        "cloudflare", "cloudflare_doh" -> I18n.strings.dns_preset_cloudflare
+                        "adguard", "adguard_doh" -> I18n.strings.dns_preset_adguard
+                        "google", "google_dot" -> I18n.strings.dns_preset_google
+                        "quad9" -> I18n.strings.dns_preset_quad9
+                        "custom" -> I18n.strings.dns_preset_custom
                         else -> I18n.strings.option_auto
                     }
                     FlareSettingsValueItem(
@@ -374,26 +385,36 @@ fun AdvancedSettingsScreen(
                         cornerType = DisplayItem.CornerType.TOP
                     )
                     
-                    AnimatedVisibility(visible = remoteDnsMode == "custom") {
-                        FlareSettingsInputItem(
-                            title = I18n.strings.settings_label_dns_url,
-                            value = remoteDnsUrl,
-                            onValueChange = onRemoteDnsUrlChange,
-                            hazeState = hazeState,
-                            hint = I18n.strings.settings_hint_dns_url,
-                            accentColor = accentColor,
-                            cornerType = DisplayItem.CornerType.NONE
-                        )
+                    AnimatedVisibility(visible = remoteDnsMode != "auto") {
+                        if (remoteDnsMode == "custom") {
+                            FlareSettingsInputItem(
+                                title = I18n.strings.settings_label_dns_url,
+                                value = remoteDnsUrl,
+                                onValueChange = onRemoteDnsUrlChange,
+                                hazeState = hazeState,
+                                hint = I18n.strings.settings_hint_dns_url,
+                                accentColor = accentColor,
+                                cornerType = DisplayItem.CornerType.NONE
+                            )
+                        } else {
+                            val supportedDnsTypes = flare.client.app.data.SettingsManager.getSupportedDnsTypes(remoteDnsMode)
+                            val effectiveDnsType = if (remoteDnsType in supportedDnsTypes) remoteDnsType else (supportedDnsTypes.firstOrNull() ?: "doh")
+                            val currentDnsTypeLabel = flare.client.app.data.SettingsManager.getDnsTypeLabel(effectiveDnsType)
+                            val dnsTypeMenuItems = supportedDnsTypes.mapIndexed { i, typeKey ->
+                                flare.client.app.util.GlassUtils.MenuItem(i, flare.client.app.data.SettingsManager.getDnsTypeLabel(typeKey)) {
+                                    onRemoteDnsTypeClick(typeKey)
+                                }
+                            }
+                            FlareSettingsValueItem(
+                                title = I18n.strings.settings_label_dns_type,
+                                value = currentDnsTypeLabel,
+                                menuItems = dnsTypeMenuItems,
+                                hazeState = hazeState,
+                                accentColor = accentColor,
+                                cornerType = DisplayItem.CornerType.NONE
+                            )
+                        }
                     }
-                    
-                    FlareSettingsToggleItem(
-                        title = I18n.strings.settings_label_use_doh,
-                        checked = isRemoteDnsDohEnabled,
-                        onCheckedChange = onRemoteDnsDohChange,
-                        hazeState = hazeState,
-                        accentColor = accentColor,
-                        cornerType = DisplayItem.CornerType.NONE
-                    )
 
                     FlareSettingsToggleItem(
                         title = I18n.strings.settings_label_dns_strictly_tun,
@@ -405,6 +426,86 @@ fun AdvancedSettingsScreen(
                     )
                 }
                 Spacer(modifier = Modifier.height(24.dp))
+
+                FlareSectionHeader(I18n.strings.settings_label_parallel_dns)
+                Column(modifier = Modifier.clip(RoundedCornerShape(20.dp))) {
+                    FlareSettingsToggleItem(
+                        title = I18n.strings.settings_label_parallel_dns,
+                        checked = isParallelDnsEnabled,
+                        onCheckedChange = onParallelDnsChange,
+                        hazeState = hazeState,
+                        accentColor = accentColor,
+                        cornerType = if (isParallelDnsEnabled) DisplayItem.CornerType.TOP else DisplayItem.CornerType.ALL
+                    )
+
+                    AnimatedVisibility(visible = isParallelDnsEnabled) {
+                        Column {
+                            val secondaryDnsModeOptions = listOf(
+                                I18n.strings.dns_preset_google to "google",
+                                I18n.strings.dns_preset_cloudflare to "cloudflare",
+                                I18n.strings.dns_preset_adguard to "adguard",
+                                I18n.strings.dns_preset_quad9 to "quad9",
+                                I18n.strings.dns_preset_custom to "custom"
+                            )
+                            val currentSecModeLabel = when (secondaryRemoteDnsMode) {
+                                "cloudflare", "cloudflare_doh" -> I18n.strings.dns_preset_cloudflare
+                                "adguard", "adguard_doh" -> I18n.strings.dns_preset_adguard
+                                "google", "google_dot" -> I18n.strings.dns_preset_google
+                                "quad9" -> I18n.strings.dns_preset_quad9
+                                "custom" -> I18n.strings.dns_preset_custom
+                                else -> I18n.strings.dns_preset_google
+                            }
+                            FlareSettingsValueItem(
+                                title = I18n.strings.settings_label_secondary_dns,
+                                value = currentSecModeLabel,
+                                menuItems = secondaryDnsModeOptions.mapIndexed { i, opt ->
+                                    flare.client.app.util.GlassUtils.MenuItem(i, opt.first) {
+                                        onSecondaryRemoteDnsModeClick(opt.second)
+                                    }
+                                },
+                                hazeState = hazeState,
+                                accentColor = accentColor,
+                                cornerType = DisplayItem.CornerType.NONE
+                            )
+
+                            if (secondaryRemoteDnsMode == "custom") {
+                                FlareSettingsInputItem(
+                                    title = I18n.strings.settings_label_dns_url,
+                                    value = secondaryRemoteDnsUrl,
+                                    onValueChange = onSecondaryRemoteDnsUrlChange,
+                                    hazeState = hazeState,
+                                    hint = I18n.strings.settings_hint_dns_url,
+                                    accentColor = accentColor,
+                                    cornerType = DisplayItem.CornerType.BOTTOM
+                                )
+                            } else {
+                                val supportedSecTypes = flare.client.app.data.SettingsManager.getSupportedDnsTypes(secondaryRemoteDnsMode)
+                                val effectiveSecType = if (secondaryRemoteDnsType in supportedSecTypes) secondaryRemoteDnsType else (supportedSecTypes.firstOrNull() ?: "doh")
+                                val currentSecTypeLabel = flare.client.app.data.SettingsManager.getDnsTypeLabel(effectiveSecType)
+                                val secTypeMenuItems = supportedSecTypes.mapIndexed { i, typeKey ->
+                                    flare.client.app.util.GlassUtils.MenuItem(i, flare.client.app.data.SettingsManager.getDnsTypeLabel(typeKey)) {
+                                        onSecondaryRemoteDnsTypeClick(typeKey)
+                                    }
+                                }
+                                FlareSettingsValueItem(
+                                    title = I18n.strings.settings_label_dns_type,
+                                    value = currentSecTypeLabel,
+                                    menuItems = secTypeMenuItems,
+                                    hazeState = hazeState,
+                                    accentColor = accentColor,
+                                    cornerType = DisplayItem.CornerType.BOTTOM
+                                )
+                            }
+                        }
+                    }
+                }
+                Text(
+                    text = I18n.strings.settings_desc_parallel_dns,
+                    fontFamily = flare.client.app.ui.components.GeologicaRegular,
+                    fontSize = 12.sp,
+                    color = FlareTheme.colors.textSecondary.copy(alpha = 0.7f),
+                    modifier = Modifier.padding(top = 8.dp, bottom = 24.dp, start = 4.dp)
+                )
 
                 
                 FlareSectionHeader(I18n.strings.settings_label_fake_ip)
@@ -619,6 +720,7 @@ fun AdvancedSettingsScreen(
                     color = FlareTheme.colors.textSecondary.copy(alpha = 0.7f),
                     modifier = Modifier.padding(top = 8.dp, bottom = 24.dp, start = 4.dp)
                 )
+
 
                 FlareSectionHeader(I18n.strings.servers_protocol_hysteria2_title)
                 FlareSettingsToggleItem(

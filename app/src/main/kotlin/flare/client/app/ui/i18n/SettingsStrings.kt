@@ -13,6 +13,9 @@ interface SettingsStrings {
     val dns_preset_cloudflare: String
     val dns_preset_adguard: String
     val dns_preset_google: String
+    val dns_preset_quad9: String
+    val dns_preset_custom: String
+    val settings_label_dns_type: String
     val settings_advanced_title: String
     val settings_basic_title: String
     val settings_bg_effects_header: String
@@ -78,6 +81,10 @@ interface SettingsStrings {
     val settings_label_core_log_level: String
     val settings_label_custom_color: String
     val settings_label_change_launch_button_color: String
+    val settings_bg_style_label: String
+    val settings_bg_style_tinted: String
+    val settings_bg_style_neutral: String
+    val settings_bg_style_amoled: String
     val settings_launch_button_color_yes: String
     val settings_launch_button_color_no: String
     val settings_label_dns_url: String
@@ -123,6 +130,10 @@ interface SettingsStrings {
     val settings_desc_fingerprint: String
     val settings_label_chrome_parrot: String
     val settings_desc_chrome_parrot: String
+    val settings_label_parallel_dns: String
+    val settings_desc_parallel_dns: String
+    val settings_label_secondary_dns: String
+    val settings_desc_secondary_dns: String
     val settings_label_send_hwid: String
     val settings_label_send_os: String
     val settings_label_send_model: String
@@ -304,9 +315,12 @@ object RuSettingsStrings : SettingsStrings {
     override val mixedstack_desc : String = "Средняя совместимость, поддерживает большую часть настроек туннеля, высокое энергопотребление."
     override val mtu_desc : String = "Максимальный размер одного пакета данных (в байтах), который может быть передан за один раз."
     override val mux_desc : String = "Объединяет несколько запросов в одно соединение. Снижает задержку на создание новых подключений и ускоряет загрузку."
-    override val dns_preset_cloudflare : String = "Cloudflare DoH"
-    override val dns_preset_adguard : String = "AdGuard DNS (Антиреклама)"
-    override val dns_preset_google : String = "Google DoT"
+    override val dns_preset_cloudflare : String = "Cloudflare"
+    override val dns_preset_adguard : String = "AdGuard"
+    override val dns_preset_google : String = "Google"
+    override val dns_preset_quad9 : String = "Quad9"
+    override val dns_preset_custom : String = "Свой"
+    override val settings_label_dns_type : String = "Шифрование"
     override val settings_advanced_title : String = "Расширенные"
     override val settings_basic_title : String = "Базовые"
     override val settings_bg_effects_header : String = "Фоновые эффекты"
@@ -372,6 +386,10 @@ object RuSettingsStrings : SettingsStrings {
     override val settings_label_core_log_level : String = "Уровень логирования"
     override val settings_label_custom_color : String = "Свой цвет"
     override val settings_label_change_launch_button_color : String = "Свой цвет кнопки запуска"
+    override val settings_bg_style_label : String = "Стиль фона"
+    override val settings_bg_style_tinted : String = "Тонированный"
+    override val settings_bg_style_neutral : String = "Нейтральный"
+    override val settings_bg_style_amoled : String = "AMOLED"
     override val settings_launch_button_color_yes : String = "Да"
     override val settings_launch_button_color_no : String = "Нет"
     override val settings_label_dns_url : String = "URL"
@@ -417,6 +435,10 @@ object RuSettingsStrings : SettingsStrings {
     override val settings_desc_fingerprint : String = "Маскирует ваш TLS трафик под выбранный браузер/клиент. Если выбрано Auto, отпечаток будет взят из конфигурации."
     override val settings_label_chrome_parrot : String = "Chrome Parrot"
     override val settings_desc_chrome_parrot : String = "Маскирует QUIC-трафик Hysteria 2 под браузер Chrome для защиты от блокировок. Отключите при ошибках подключения к серверам с сертификатом Ed25519."
+    override val settings_label_parallel_dns : String = "DNS Race"
+    override val settings_desc_parallel_dns : String = "Одновременный опрос двух DNS-серверов. Используется первый полученный ответ, что ускоряет загрузку и обходит блокировки."
+    override val settings_label_secondary_dns : String = "Резервный DNS"
+    override val settings_desc_secondary_dns : String = "Второй DNS-сервер, участвующий в параллельном опросе вместе с основным."
     override val settings_label_send_hwid : String = "Отправка HWID"
     override val settings_label_send_os : String = "Отправка ос"
     override val settings_label_send_model : String = "Отправка модели"
@@ -598,9 +620,12 @@ object EnSettingsStrings : SettingsStrings {
     override val mixedstack_desc : String = "Average compatibility, supports most settings, high power usage."
     override val mtu_desc : String = "Maximum size of one data packet (in bytes) that can be sent at once."
     override val mux_desc : String = "Combines multiple requests into one connection. Reduces latency and speeds up loading."
-    override val dns_preset_cloudflare : String = "Cloudflare DoH"
-    override val dns_preset_adguard : String = "AdGuard DNS (Ad Block)"
-    override val dns_preset_google : String = "Google DoT"
+    override val dns_preset_cloudflare : String = "Cloudflare"
+    override val dns_preset_adguard : String = "AdGuard"
+    override val dns_preset_google : String = "Google"
+    override val dns_preset_quad9 : String = "Quad9"
+    override val dns_preset_custom : String = "Custom"
+    override val settings_label_dns_type : String = "Encryption"
     override val settings_advanced_title : String = "Advanced"
     override val settings_basic_title : String = "Basic"
     override val settings_bg_effects_header : String = "Background Effects"
@@ -666,6 +691,10 @@ object EnSettingsStrings : SettingsStrings {
     override val settings_label_core_log_level : String = "Log Level"
     override val settings_label_custom_color : String = "Custom color"
     override val settings_label_change_launch_button_color : String = "Custom launch button color"
+    override val settings_bg_style_label : String = "Background style"
+    override val settings_bg_style_tinted : String = "Tinted"
+    override val settings_bg_style_neutral : String = "Neutral"
+    override val settings_bg_style_amoled : String = "AMOLED"
     override val settings_launch_button_color_yes : String = "Yes"
     override val settings_launch_button_color_no : String = "No"
     override val settings_label_dns_url : String = "URL"
@@ -711,6 +740,10 @@ object EnSettingsStrings : SettingsStrings {
     override val settings_desc_fingerprint : String = "Masks your TLS traffic as a selected browser/client. If Auto is selected, the fingerprint will be taken from the configuration."
     override val settings_label_chrome_parrot : String = "Chrome Parrot"
     override val settings_desc_chrome_parrot : String = "Impersonates Chrome's QUIC traffic for Hysteria 2 to bypass DPI filters. Disable if connection fails on servers with an Ed25519 certificate."
+    override val settings_label_parallel_dns : String = "DNS Race"
+    override val settings_desc_parallel_dns : String = "Simultaneous queries to two DNS servers. The first response is used, accelerating page loads and bypassing DNS blocking."
+    override val settings_label_secondary_dns : String = "Secondary DNS"
+    override val settings_desc_secondary_dns : String = "Second DNS server competing in parallel queries with the primary DNS."
     override val settings_label_send_hwid : String = "Send HWID"
     override val settings_label_send_os : String = "Send OS"
     override val settings_label_send_model : String = "Send Model"

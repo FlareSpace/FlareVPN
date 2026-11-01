@@ -141,8 +141,27 @@ class SettingsManager(private val context: Context) {
         set(value) = prefs.edit().putString("remote_dns_url", value).apply()
 
     var remoteDnsMode: String
-        get() = prefs.getString("dns_mode", "auto") ?: "auto"
+        get() {
+            val v = prefs.getString("dns_mode", "auto") ?: "auto"
+            return when (v) {
+                "cloudflare_doh" -> "cloudflare"
+                "adguard_doh" -> "adguard"
+                "google_dot" -> "google"
+                else -> v
+            }
+        }
         set(value) = prefs.edit().putString("dns_mode", value).apply()
+
+    var remoteDnsType: String
+        get() {
+            val stored = prefs.getString("remote_dns_type", null)
+            if (stored != null) return stored
+            if (prefs.getString("dns_mode", "") == "google_dot") {
+                return "dot"
+            }
+            return "doh"
+        }
+        set(value) = prefs.edit().putString("remote_dns_type", value).apply()
 
     var isRemoteDnsDohEnabled: Boolean
         get() = prefs.getBoolean("dns_doh_enabled", true)
@@ -151,6 +170,22 @@ class SettingsManager(private val context: Context) {
     var isRemoteDnsStrictlyTun: Boolean
         get() = prefs.getBoolean("dns_strictly_tun", false)
         set(value) = prefs.edit().putBoolean("dns_strictly_tun", value).apply()
+
+    var isParallelDnsEnabled: Boolean
+        get() = prefs.getBoolean("parallel_dns_enabled", true)
+        set(value) = prefs.edit().putBoolean("parallel_dns_enabled", value).apply()
+
+    var secondaryRemoteDnsMode: String
+        get() = prefs.getString("secondary_dns_mode", "google") ?: "google"
+        set(value) = prefs.edit().putString("secondary_dns_mode", value).apply()
+
+    var secondaryRemoteDnsType: String
+        get() = prefs.getString("secondary_dns_type", "doh") ?: "doh"
+        set(value) = prefs.edit().putString("secondary_dns_type", value).apply()
+
+    var secondaryRemoteDnsUrl: String
+        get() = prefs.getString("secondary_dns_url", "") ?: ""
+        set(value) = prefs.edit().putString("secondary_dns_url", value).apply()
 
     var lastWidgetPing: String
         get() = prefs.getString("last_widget_ping", "--") ?: "--"
@@ -263,6 +298,10 @@ class SettingsManager(private val context: Context) {
     var isChangeLaunchButtonColorEnabled: Boolean
         get() = prefs.getBoolean("change_launch_button_color_enabled", false)
         set(value) = prefs.edit().putBoolean("change_launch_button_color_enabled", value).apply()
+
+    var backgroundStyle: Int
+        get() = prefs.getInt("background_style", BG_STYLE_NEUTRAL)
+        set(value) = prefs.edit().putInt("background_style", value).apply()
 
     
     var accentColorKey: String
@@ -500,6 +539,26 @@ class SettingsManager(private val context: Context) {
     var mergedSubscriptionPinnedTime: Long
         get() = prefs.getLong("merged_sub_pinned_time", 0L)
         set(value) = prefs.edit().putLong("merged_sub_pinned_time", value).apply()
+
+    companion object {
+        const val BG_STYLE_TINTED = 0
+        const val BG_STYLE_NEUTRAL = 1
+        const val BG_STYLE_AMOLED = 2
+
+        fun getSupportedDnsTypes(provider: String): List<String> = when (provider) {
+            "cloudflare", "cloudflare_doh" -> listOf("doh", "dot")
+            "adguard", "adguard_doh" -> listOf("doh", "dot", "doq")
+            "google", "google_dot" -> listOf("doh", "dot")
+            "quad9" -> listOf("doh", "dot", "doq")
+            else -> listOf("doh")
+        }
+
+        fun getDnsTypeLabel(type: String): String = when (type.lowercase()) {
+            "dot" -> "DoT"
+            "doq" -> "DoQ"
+            else -> "DoH"
+        }
+    }
 }
 
 

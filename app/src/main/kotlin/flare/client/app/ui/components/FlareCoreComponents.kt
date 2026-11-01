@@ -67,13 +67,11 @@ import androidx.compose.ui.graphics.asComposeRenderEffect
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.platform.LocalDensity
+import dev.chrisbanes.haze.HazeInput
 import dev.chrisbanes.haze.HazeState
-import dev.chrisbanes.haze.HazeStyle
-import dev.chrisbanes.haze.HazeTint
-import dev.chrisbanes.haze.hazeEffect
-import dev.chrisbanes.haze.materials.HazeMaterials
-import dev.chrisbanes.haze.materials.CupertinoMaterials
-import dev.chrisbanes.haze.materials.ExperimentalHazeMaterialsApi
+import dev.chrisbanes.haze.blur.HazeBlurStyle
+import dev.chrisbanes.haze.blur.HazeColorEffect
+import dev.chrisbanes.haze.blur.hazeBlur
 import androidx.compose.foundation.LocalIndication
 import androidx.compose.ui.viewinterop.AndroidView
 import androidx.compose.ui.focus.FocusRequester
@@ -128,18 +126,25 @@ fun FlareTopBar(
     
     val lightTint = Color(0xFFEFF1F4).copy(alpha = 0.3f)
     val darkTint = Color(0xFF24262A).copy(alpha = 0.55f)
-    val hazeStyle = HazeStyle(
-        blurRadius  = 45.dp,
-        tints       = listOf(HazeTint(color = if (isDark) darkTint else lightTint)),
-        noiseFactor = 0.01f
-    )
+    val hazeStyle = HazeBlurStyle {
+        blurRadius(45.dp)
+        colorEffects(listOf(HazeColorEffect.tint(if (isDark) darkTint else lightTint)))
+        noiseFactor(0.01f)
+        alpha(scrollProgress)
+    }
 
     Row(
         modifier = Modifier
             .fillMaxWidth()
             .wrapContentHeight()
-            .background(if (flare.client.app.ui.theme.FlareTheme.effects.isBlurEnabled) androidx.compose.ui.graphics.Color.Transparent else flare.client.app.ui.theme.FlareTheme.colors.bgItem.copy(alpha = 0.95f)).hazeEffect(state = hazeState, style = hazeStyle) {
-                alpha = scrollProgress
+            .background(if (flare.client.app.ui.theme.FlareTheme.effects.isBlurEnabled) androidx.compose.ui.graphics.Color.Transparent else flare.client.app.ui.theme.FlareTheme.colors.bgItem.copy(alpha = 0.95f))
+            .let {
+                if (flare.client.app.ui.theme.FlareTheme.effects.isBlurEnabled) {
+                    it.hazeBlur(
+                        input = HazeInput.Sources(hazeState),
+                        style = hazeStyle
+                    )
+                } else it
             }
             .drawBehind {
                 if (scrollProgress > 0f) {
@@ -283,16 +288,20 @@ fun FlareSubScreenTopBar(
                     .fillMaxWidth()
                     .then(
                         if (blurEnabled) {
-                            Modifier.hazeEffect(state = hazeState) {
-                                blurRadius = 25.dp
-                                progressive = HazeProgressive.verticalGradient(
-                                    startIntensity = 1f,
-                                    endIntensity = 0f,
-                                    preferPerformance = true
-                                )
-                                tints = listOf(HazeTint(color = hazeTintColor))
-                                noiseFactor = 0f
-                            }
+                            Modifier.hazeBlur(
+                                input = HazeInput.Sources(hazeState),
+                                style = HazeBlurStyle {
+                                    blurRadius(25.dp)
+                                    progressive(
+                                        HazeProgressive.verticalGradient(
+                                            startIntensity = 1f,
+                                            endIntensity = 0f
+                                        )
+                                    )
+                                    colorEffects(listOf(HazeColorEffect.tint(hazeTintColor)))
+                                    noiseFactor(0f)
+                                }
+                            )
                         } else {
                             val baseColor = if (isDark) Color.Black else Color.White
                             Modifier.background(
@@ -374,11 +383,20 @@ fun FlareSubScreenTopBar(
                                     if (flare.client.app.ui.theme.FlareTheme.effects.isBlurEnabled) {
                                         Modifier
                                             .background(Color.Transparent)
-                                            .hazeEffect(state = hazeState) {
-                                                blurRadius = 10.dp
-                                                tints = listOf(HazeTint(color = if (isDark) Color.Black.copy(alpha = 0.2f) else Color.White.copy(alpha = 0.2f)))
-                                                noiseFactor = 0f
-                                            }
+                                            .hazeBlur(
+                                                input = HazeInput.Sources(hazeState),
+                                                style = HazeBlurStyle {
+                                                    blurRadius(10.dp)
+                                                    colorEffects(
+                                                        listOf(
+                                                            HazeColorEffect.tint(
+                                                                if (isDark) Color.Black.copy(alpha = 0.2f) else Color.White.copy(alpha = 0.2f)
+                                                            )
+                                                        )
+                                                    )
+                                                    noiseFactor(0f)
+                                                }
+                                            )
                                     } else {
                                         Modifier.background(
                                             color = if (isDark) Color(0xA0202228) else Color(0x87FFFFFF),
@@ -510,19 +528,25 @@ fun FlareTopOled(
     
     val bgColor = if (isDark) Color.Black else Color.White
     
-    val hazeStyle = HazeStyle(
-        blurRadius = 45.dp,
-        tints = listOf(HazeTint(color = bgColor.copy(alpha = 0.5f))),
-        noiseFactor = 0.01f
-    )
+    val hazeStyle = HazeBlurStyle {
+        blurRadius(45.dp)
+        colorEffects(listOf(HazeColorEffect.tint(bgColor.copy(alpha = 0.5f))))
+        noiseFactor(0.01f)
+        alpha(1f)
+    }
 
     Row(
         modifier = Modifier
             .fillMaxWidth()
             .wrapContentHeight()
             .background(if (flare.client.app.ui.theme.FlareTheme.effects.isBlurEnabled) Color.Transparent else bgColor.copy(alpha = 0.95f))
-            .hazeEffect(state = hazeState, style = hazeStyle) {
-                alpha = 1f
+            .let {
+                if (flare.client.app.ui.theme.FlareTheme.effects.isBlurEnabled) {
+                    it.hazeBlur(
+                        input = HazeInput.Sources(hazeState),
+                        style = hazeStyle
+                    )
+                } else it
             }
             .drawBehind {
                 if (scrollProgress > 0f) {
@@ -802,7 +826,15 @@ fun FlareGlassTooltip(
                         )
                         .let {
                             if (hazeState != null) {
-                                it.background(if (flare.client.app.ui.theme.FlareTheme.effects.isBlurEnabled) androidx.compose.ui.graphics.Color.Transparent else flare.client.app.ui.theme.FlareTheme.colors.bgItem.copy(alpha = 0.95f)).hazeEffect(state = hazeState) { blurRadius = 3.dp }
+                                it.background(if (flare.client.app.ui.theme.FlareTheme.effects.isBlurEnabled) androidx.compose.ui.graphics.Color.Transparent else flare.client.app.ui.theme.FlareTheme.colors.bgItem.copy(alpha = 0.95f))
+                                    .let { modifier ->
+                                        if (flare.client.app.ui.theme.FlareTheme.effects.isBlurEnabled) {
+                                            modifier.hazeBlur(
+                                                input = HazeInput.Sources(hazeState),
+                                                style = HazeBlurStyle { blurRadius(3.dp) }
+                                            )
+                                        } else modifier
+                                    }
                             } else {
                                 it.background(
                                     if (isDark) Color(0x661A1C1E) else Color(0x99FFFFFF)

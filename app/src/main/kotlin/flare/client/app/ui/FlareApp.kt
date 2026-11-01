@@ -170,7 +170,9 @@ fun FlareApp(
         accentEndColor = Color(accentEndColor),
         isBlurEnabled = settingsViewModel.composeIsBlurEnabled,
         isLiquidGlassEnabled = settingsViewModel.composeIsLiquidGlassEnabled,
-        fontKey = settingsViewModel.composeFontFamily
+        fontKey = settingsViewModel.composeFontFamily,
+        backgroundStyle = settingsViewModel.composeBackgroundStyle,
+        isMaterialYou = settingsViewModel.composeIsCustomColorEnabled && settingsViewModel.composeAccentColorKey == "material_you"
     ) {
         val navController = rememberNavController()
         val rootPagerState = rememberPagerState(initialPage = 1, pageCount = { 3 })
@@ -604,14 +606,10 @@ fun FlareApp(
                             navController.popBackStack(Destination.Home.route, inclusive = false)
                         }
                         coroutineScope.launch { 
-                            if (kotlin.math.abs(rootPagerState.currentPage - index) > 1) {
-                                rootPagerState.scrollToPage(index)
-                            } else {
-                                rootPagerState.animateScrollToPage(
-                                    page = index,
-                                    animationSpec = tween(durationMillis = ROOT_TAB_ENTER_DURATION)
-                                )
-                            }
+                            rootPagerState.animateScrollToPage(
+                                page = index,
+                                animationSpec = tween(durationMillis = ROOT_TAB_ENTER_DURATION)
+                            )
                         }
                     },
                     isVisible = isBottomNavVisible,
@@ -638,14 +636,10 @@ fun FlareApp(
                             navController.popBackStack(Destination.Home.route, inclusive = false)
                         }
                         coroutineScope.launch { 
-                            if (kotlin.math.abs(rootPagerState.currentPage - index) > 1) {
-                                rootPagerState.scrollToPage(index)
-                            } else {
-                                rootPagerState.animateScrollToPage(
-                                    page = index,
-                                    animationSpec = tween(durationMillis = ROOT_TAB_ENTER_DURATION)
-                                )
-                            }
+                            rootPagerState.animateScrollToPage(
+                                page = index,
+                                animationSpec = tween(durationMillis = ROOT_TAB_ENTER_DURATION)
+                            )
                         }
                     },
                     isVisible = isBottomNavVisible,

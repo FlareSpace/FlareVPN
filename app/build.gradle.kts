@@ -21,8 +21,8 @@ android {
         applicationId = "flare.client.app"
         minSdk = 26
         targetSdk = 36
-        versionCode = 37
-        versionName = "1.3.11"
+        versionCode = 38
+        versionName = "1.3.12"
 
         ndk {
             abiFilters.addAll(listOf("armeabi-v7a", "arm64-v8a"))
@@ -40,17 +40,17 @@ android {
 
     signingConfigs {
         getByName("debug") {
-            storeFile = file("debug.keystore")
+            storeFile = file("${rootDir}/key/debug.keystore")
             storePassword = "android"
             keyAlias = "androiddebugkey"
             keyPassword = "android"
         }
 
         create("release") {
-            storeFile = file("release.key")
-            storePassword = project.findProperty("RELEASE_STORE_PASSWORD")?.toString() ?: "YOUR_STORE_PASSWORD"
-            keyAlias = project.findProperty("RELEASE_KEY_ALIAS")?.toString() ?: "release"
-            keyPassword = project.findProperty("RELEASE_KEY_PASSWORD")?.toString() ?: "YOUR_KEY_PASSWORD"
+            storeFile = file("")
+            storePassword =  "YOUR_STORE_PASSWORD"
+            keyAlias = "you_alias"
+            keyPassword = "YOUR_KEY_PASSWORD"
         }
     }
 
@@ -133,6 +133,7 @@ dependencies {
     implementation(libs.activity.compose)
     debugImplementation(libs.compose.ui.tooling)
     implementation(libs.haze)
+    implementation(libs.haze.blur)
     implementation(libs.haze.materials)
     implementation(libs.navigation.compose)
     implementation("io.coil-kt.coil3:coil-compose:3.5.0")

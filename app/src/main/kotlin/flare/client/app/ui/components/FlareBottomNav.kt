@@ -59,7 +59,9 @@ import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.unit.dp
 import androidx.compose.runtime.derivedStateOf
-import dev.chrisbanes.haze.hazeEffect
+import dev.chrisbanes.haze.HazeInput
+import dev.chrisbanes.haze.blur.HazeBlurStyle
+import dev.chrisbanes.haze.blur.hazeBlur
 import flare.client.app.R
 import kotlinx.coroutines.launch
 import kotlin.math.abs
@@ -296,12 +298,18 @@ fun FlareBottomNav(
                       )
                     .let {
                         if (hazeState != null) {
-                            it.background(if (flare.client.app.ui.theme.FlareTheme.effects.isBlurEnabled) androidx.compose.ui.graphics.Color.Transparent else flare.client.app.ui.theme.FlareTheme.colors.bgItem.copy(alpha = 0.95f)).hazeEffect(state = hazeState) {
-                                blurRadius = 3.dp
-                            }
+                            it.background(if (flare.client.app.ui.theme.FlareTheme.effects.isBlurEnabled) androidx.compose.ui.graphics.Color.Transparent else flare.client.app.ui.theme.FlareTheme.colors.bgItem.copy(alpha = 0.95f))
+                                .let { modifier ->
+                                    if (flare.client.app.ui.theme.FlareTheme.effects.isBlurEnabled) {
+                                        modifier.hazeBlur(
+                                            input = HazeInput.Sources(hazeState),
+                                            style = HazeBlurStyle { blurRadius(3.dp) }
+                                        )
+                                    } else modifier
+                                }
                         } else {
                             it.background(
-                                color = if (isDarkTheme) Color(0xA0202228) else Color(0x87FFFFFF),
+                                color = flare.client.app.ui.theme.FlareTheme.colors.bgNavBar,
                                 shape = androidx.compose.foundation.shape.RoundedCornerShape(28.dp)
                             )
                         }

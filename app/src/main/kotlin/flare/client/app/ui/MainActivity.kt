@@ -401,7 +401,9 @@ class MainActivity : AppCompatActivity() {
                 accentEndColor = androidx.compose.ui.graphics.Color(runtimeAccentEndColor),
                 isBlurEnabled = settingsViewModel.composeIsBlurEnabled,
                 isLiquidGlassEnabled = settingsViewModel.composeIsLiquidGlassEnabled,
-                fontKey = settingsViewModel.composeFontFamily
+                fontKey = settingsViewModel.composeFontFamily,
+                backgroundStyle = settingsViewModel.composeBackgroundStyle,
+                isMaterialYou = settingsViewModel.composeIsCustomColorEnabled && settingsViewModel.composeAccentColorKey == "material_you"
             ) {
                 androidx.compose.runtime.key(settingsViewModel.composeFontFamily) {
                     val windowBaseBackground = FlareTheme.colors.bgDark

@@ -21,7 +21,10 @@ import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
+import androidx.compose.material3.ModalBottomSheet
+import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.material3.Text
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -118,6 +121,7 @@ fun SubscriptionScreen(
     var showAddKeyDialog by remember { mutableStateOf(false) }
     var showTopUpDialog by remember { mutableStateOf(false) }
     var showTopUpMenu by remember { mutableStateOf(false) }
+    var selectedKeyIdForDevices by remember { mutableStateOf<Int?>(null) }
 
     val paymentState by viewModel.paymentState.collectAsState()
     
@@ -484,7 +488,7 @@ fun SubscriptionScreen(
                                                 onRevokeKey = { viewModel.revokeKey(keyInfo.id) },
                                                 onDeleteKey = { viewModel.deleteKey(keyInfo.id) },
                                                 onRenameKey = { newName -> viewModel.renameKey(keyInfo.id, newName) },
-                                                onRemoveDevice = { viewModel.removeDevice(it) }
+                                                onOpenDevices = { selectedKeyIdForDevices = keyInfo.id }
                                             )
                                         }
                                         Spacer(modifier = Modifier.height(0.dp))
@@ -642,6 +646,17 @@ fun SubscriptionScreen(
                 hazeState = hazeState
             )
         }
+
+        val activeDevicesKey = (state as? SubscriptionState.Success)?.info?.keys?.firstOrNull { it.id == selectedKeyIdForDevices }
+        if (activeDevicesKey != null) {
+            val keyIndex = (state as? SubscriptionState.Success)?.info?.keys?.indexOf(activeDevicesKey) ?: 0
+            KeyDevicesBottomSheet(
+                keyInfo = activeDevicesKey,
+                keyIndex = keyIndex,
+                onDismissRequest = { selectedKeyIdForDevices = null },
+                onRemoveDevice = { hwid -> viewModel.removeDevice(hwid) }
+            )
+        }
     }
 
 @Composable
@@ -705,11 +720,10 @@ fun KeyCard(
     onRevokeKey: () -> Unit,
     onDeleteKey: () -> Unit,
     onRenameKey: (String) -> Unit,
-    onRemoveDevice: (String) -> Unit
+    onOpenDevices: () -> Unit
 ) {
     var showMenu by remember { mutableStateOf(false) }
     var showRenameDialog by remember { mutableStateOf(false) }
-    var isDevicesExpanded by remember { mutableStateOf(false) }
 
     val isActive = keyInfo.status == "active"
     val isDark = FlareTheme.colors.isDark
@@ -1052,103 +1066,58 @@ fun KeyCard(
             Spacer(modifier = Modifier.height(12.dp))
 
             
-            Column(modifier = Modifier.fillMaxWidth()) {
-                AnimatedVisibility(
-                    visible = isDevicesExpanded,
-                    enter = expandVertically(animationSpec = tween(220, easing = FastOutSlowInEasing)) + fadeIn(animationSpec = tween(180)),
-                    exit = shrinkVertically(animationSpec = tween(120, easing = FastOutSlowInEasing)) + fadeOut(animationSpec = tween(80))
-                ) {
-                    Column(modifier = Modifier.fillMaxWidth()) {
-                        Spacer(modifier = Modifier.height(4.dp))
-                        val devices = keyInfo.devices ?: emptyList()
-                        if (devices.isEmpty()) {
-                            Box(
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .padding(vertical = 16.dp),
-                                contentAlignment = Alignment.Center
-                            ) {
-                                Text(
-                                    text = I18n.strings.sub_no_devices_text,
-                                    color = FlareTheme.colors.textSecondary,
-                                    fontFamily = GeologicaMedium,
-                                    fontSize = 14.sp
-                                )
-                            }
-                        } else {
-                            devices.forEach { device ->
-                                DeviceCard(
-                                    device = device,
-                                    keyIndex = index,
-                                    onRemove = { onRemoveDevice(device.hwid) }
-                                )
-                                Spacer(modifier = Modifier.height(8.dp))
-                            }
-                        }
-                        Spacer(modifier = Modifier.height(8.dp))
-                    }
-                }
-
-                
-                val toggleBg = if (isDark) Color.White.copy(alpha = 0.07f) else Color.Black.copy(alpha = 0.04f)
-                val toggleContent = FlareTheme.colors.textSecondary
-                val arrowRotation by animateFloatAsState(
-                    targetValue = if (isDevicesExpanded) 180f else 0f,
-                    animationSpec = tween(250, easing = FastOutSlowInEasing),
-                    label = "arrowRotation"
-                )
+            
+            val toggleBg = if (isDark) Color.White.copy(alpha = 0.07f) else Color.Black.copy(alpha = 0.04f)
+            val toggleContent = FlareTheme.colors.textSecondary
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clip(RoundedCornerShape(14.dp))
+                    .background(toggleBg)
+                    .clickable(onClick = onOpenDevices)
+                    .padding(horizontal = 14.dp, vertical = 11.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.SpaceBetween
+            ) {
                 Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .clip(RoundedCornerShape(14.dp))
-                        .background(toggleBg)
-                        .clickable(onClick = { isDevicesExpanded = !isDevicesExpanded })
-                        .padding(horizontal = 14.dp, vertical = 11.dp),
                     verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.SpaceBetween
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
-                    Row(
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(8.dp)
-                    ) {
-                        Icon(
-                            painter = painterResource(R.drawable.ic_android),
-                            contentDescription = null,
-                            tint = toggleContent,
-                            modifier = Modifier.size(15.dp)
-                        )
-                        Text(
-                            text = I18n.strings.sub_devices_section,
-                            color = toggleContent,
-                            fontFamily = GeologicaMedium,
-                            fontSize = 13.sp
-                        )
-                        
-                        if (addedCount > 0) {
-                            Box(
-                                modifier = Modifier
-                                    .clip(RoundedCornerShape(8.dp))
-                                    .background(accent.copy(alpha = 0.15f))
-                                    .padding(horizontal = 7.dp, vertical = 2.dp)
-                            ) {
-                                Text(
-                                    text = "$addedCount",
-                                    color = accent,
-                                    fontFamily = GeologicaMedium,
-                                    fontSize = 11.sp
-                                )
-                            }
+                    Icon(
+                        painter = painterResource(R.drawable.ic_android),
+                        contentDescription = null,
+                        tint = toggleContent,
+                        modifier = Modifier.size(15.dp)
+                    )
+                    Text(
+                        text = I18n.strings.sub_devices_section,
+                        color = toggleContent,
+                        fontFamily = GeologicaMedium,
+                        fontSize = 13.sp
+                    )
+                    
+                    if (addedCount > 0) {
+                        Box(
+                            modifier = Modifier
+                                .clip(RoundedCornerShape(8.dp))
+                                .background(accent.copy(alpha = 0.15f))
+                                .padding(horizontal = 7.dp, vertical = 2.dp)
+                        ) {
+                            Text(
+                                text = "$addedCount",
+                                color = accent,
+                                fontFamily = GeologicaMedium,
+                                fontSize = 11.sp
+                            )
                         }
                     }
-                    Icon(
-                        painter = painterResource(R.drawable.ic_arrow_down),
-                        contentDescription = null,
-                        tint = toggleContent.copy(alpha = 0.6f),
-                        modifier = Modifier
-                            .size(16.dp)
-                            .graphicsLayer { rotationZ = arrowRotation }
-                    )
                 }
+                Icon(
+                    painter = painterResource(R.drawable.ic_arrow_right),
+                    contentDescription = null,
+                    tint = toggleContent.copy(alpha = 0.6f),
+                    modifier = Modifier.size(16.dp)
+                )
             }
         }
     }
@@ -1308,6 +1277,191 @@ fun KeyActionChip(
             fontFamily = GeologicaMedium,
             fontSize = 14.sp
         )
+    }
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+fun KeyDevicesBottomSheet(
+    keyInfo: KeyInfo,
+    keyIndex: Int,
+    onDismissRequest: () -> Unit,
+    onRemoveDevice: (String) -> Unit
+) {
+    val sheetState = rememberModalBottomSheetState(
+        skipPartiallyExpanded = false
+    )
+    val coroutineScope = rememberCoroutineScope()
+    val isDark = FlareTheme.colors.isDark
+    val configuration = LocalConfiguration.current
+    val minSheetHeight = (configuration.screenHeightDp * 0.48f).dp
+    val devices = keyInfo.devices ?: emptyList()
+    val addedCount = devices.size
+    val limit = (keyInfo.ip_limit ?: 5).coerceAtLeast(1)
+    val keyTitle = keyInfo.name ?: I18n.strings.sub_key_title.format(keyIndex + 1)
+
+    ModalBottomSheet(
+        onDismissRequest = onDismissRequest,
+        sheetState = sheetState,
+        containerColor = FlareTheme.colors.bgSurface,
+        contentColor = FlareTheme.colors.textPrimary,
+        scrimColor = Color.Black.copy(alpha = 0.6f),
+        shape = RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp),
+        dragHandle = {
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(top = 12.dp, bottom = 8.dp),
+                contentAlignment = Alignment.Center
+            ) {
+                Box(
+                    modifier = Modifier
+                        .size(width = 38.dp, height = 4.dp)
+                        .clip(RoundedCornerShape(50))
+                        .background(FlareTheme.colors.textSecondary.copy(alpha = 0.35f))
+                )
+            }
+        }
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .defaultMinSize(minHeight = minSheetHeight)
+                .navigationBarsPadding()
+                .padding(bottom = 24.dp)
+        ) {
+            
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 20.dp, vertical = 6.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.SpaceBetween
+            ) {
+                Column(modifier = Modifier.weight(1f)) {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        Text(
+                            text = I18n.strings.sub_devices_section,
+                            color = FlareTheme.colors.textPrimary,
+                            fontFamily = GeologicaMedium,
+                            fontSize = 20.sp
+                        )
+                        Box(
+                            modifier = Modifier
+                                .clip(RoundedCornerShape(8.dp))
+                                .background(FlareTheme.colors.accent.copy(alpha = 0.15f))
+                                .padding(horizontal = 8.dp, vertical = 3.dp)
+                        ) {
+                            Text(
+                                text = "$addedCount / $limit",
+                                color = FlareTheme.colors.accent,
+                                fontFamily = GeologicaMedium,
+                                fontSize = 12.sp
+                            )
+                        }
+                    }
+                    Spacer(modifier = Modifier.height(2.dp))
+                    Text(
+                        text = keyTitle,
+                        color = FlareTheme.colors.textSecondary,
+                        fontFamily = GeologicaRegular,
+                        fontSize = 13.sp,
+                        maxLines = 1,
+                        overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis
+                    )
+                }
+
+                Box(
+                    modifier = Modifier
+                        .size(32.dp)
+                        .clip(CircleShape)
+                        .background(if (isDark) Color.White.copy(alpha = 0.08f) else Color.Black.copy(alpha = 0.05f))
+                        .clickable {
+                            coroutineScope.launch {
+                                sheetState.hide()
+                            }.invokeOnCompletion {
+                                onDismissRequest()
+                            }
+                        },
+                    contentAlignment = Alignment.Center
+                ) {
+                    Icon(
+                        painter = painterResource(R.drawable.ic_close),
+                        contentDescription = I18n.strings.btn_cancel,
+                        tint = FlareTheme.colors.textSecondary,
+                        modifier = Modifier.size(15.dp)
+                    )
+                }
+            }
+
+            Spacer(modifier = Modifier.height(10.dp))
+
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(1.dp)
+                    .background(FlareTheme.colors.dividerColor)
+            )
+
+            Spacer(modifier = Modifier.height(14.dp))
+
+            if (devices.isEmpty()) {
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .weight(1f, fill = false)
+                        .padding(vertical = 48.dp, horizontal = 20.dp),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Column(
+                        horizontalAlignment = Alignment.CenterHorizontally,
+                        verticalArrangement = Arrangement.Center
+                    ) {
+                        Box(
+                            modifier = Modifier
+                                .size(56.dp)
+                                .clip(CircleShape)
+                                .background(if (isDark) Color.White.copy(alpha = 0.05f) else Color.Black.copy(alpha = 0.04f)),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Icon(
+                                painter = painterResource(R.drawable.ic_android),
+                                contentDescription = null,
+                                tint = FlareTheme.colors.textSecondary.copy(alpha = 0.5f),
+                                modifier = Modifier.size(28.dp)
+                            )
+                        }
+                        Spacer(modifier = Modifier.height(12.dp))
+                        Text(
+                            text = I18n.strings.sub_no_devices,
+                            color = FlareTheme.colors.textSecondary,
+                            fontFamily = GeologicaMedium,
+                            fontSize = 15.sp
+                        )
+                    }
+                }
+            } else {
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .weight(1f, fill = false)
+                        .verticalScroll(rememberScrollState())
+                        .padding(horizontal = 20.dp),
+                    verticalArrangement = Arrangement.spacedBy(10.dp)
+                ) {
+                    devices.forEach { device ->
+                        DeviceCard(
+                            device = device,
+                            keyIndex = keyIndex,
+                            onRemove = { onRemoveDevice(device.hwid) }
+                        )
+                    }
+                }
+            }
+        }
     }
 }
 

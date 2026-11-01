@@ -30,8 +30,10 @@ import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.zIndex
+import dev.chrisbanes.haze.HazeInput
 import dev.chrisbanes.haze.HazeState
-import dev.chrisbanes.haze.hazeEffect
+import dev.chrisbanes.haze.blur.HazeBlurStyle
+import dev.chrisbanes.haze.blur.hazeBlur
 import flare.client.app.R
 import flare.client.app.ui.components.GeologicaMedium
 import kotlinx.coroutines.delay
@@ -262,9 +264,15 @@ fun NotificationCard(
             .clip(RoundedCornerShape(16.dp))
             .let { m ->
                 if (hazeState != null) {
-                    m.background(if (flare.client.app.ui.theme.FlareTheme.effects.isBlurEnabled) androidx.compose.ui.graphics.Color.Transparent else flare.client.app.ui.theme.FlareTheme.colors.bgItem.copy(alpha = 0.95f)).hazeEffect(state = hazeState) {
-                        blurRadius = 24.dp
-                    }
+                    m.background(if (flare.client.app.ui.theme.FlareTheme.effects.isBlurEnabled) androidx.compose.ui.graphics.Color.Transparent else flare.client.app.ui.theme.FlareTheme.colors.bgItem.copy(alpha = 0.95f))
+                        .let { modifier ->
+                            if (flare.client.app.ui.theme.FlareTheme.effects.isBlurEnabled) {
+                                modifier.hazeBlur(
+                                    input = HazeInput.Sources(hazeState),
+                                    style = HazeBlurStyle { blurRadius(24.dp) }
+                                )
+                            } else modifier
+                        }
                 } else m
             }
             .background(

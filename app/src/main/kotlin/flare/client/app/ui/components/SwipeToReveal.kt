@@ -1,8 +1,15 @@
 package flare.client.app.ui.components
 
+import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.spring
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.scaleIn
+import androidx.compose.animation.scaleOut
+import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.Orientation
@@ -15,14 +22,15 @@ import androidx.compose.material3.Icon
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.draw.scale
+import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
@@ -44,6 +52,7 @@ fun SwipeToReveal(
 ) {
     val coroutineScope = rememberCoroutineScope()
     val dragOffset = remember { Animatable(0f) }
+    val haptic = LocalHapticFeedback.current
 
     val shape = when (cornerType) {
         DisplayItem.CornerType.ALL -> RoundedCornerShape(12.dp)
@@ -57,13 +66,29 @@ fun SwipeToReveal(
             .fillMaxWidth()
             .clip(shape)
     ) {
-        val widthPx = constraints.maxWidth.toFloat()
-        val revealWidthPx = widthPx * 0.35f
         val density = LocalDensity.current
-        val actionButtonWidthDp = with(density) { revealWidthPx.toDp() }
+        val revealWidthDp = 80.dp
+        val revealWidthPx = with(density) { revealWidthDp.toPx() }
+        val thresholdPx = revealWidthPx * 0.85f
 
         val minOffset = -revealWidthPx
-        val maxOffset = if (onChainClick != null) revealWidthPx else 0f
+        val maxOffset = if (onChainClick != null) revealWidthPx * 1.25f else 0f
+
+        var isDragging by remember { mutableStateOf(false) }
+        var isActionTriggered by remember { mutableStateOf(false) }
+        val isPastThreshold by remember { derivedStateOf { dragOffset.value >= thresholdPx } }
+
+        var lastHapticTriggeredForGesture by remember { mutableStateOf(false) }
+
+        LaunchedEffect(isPastThreshold, isDragging) {
+            if (isDragging && isPastThreshold != lastHapticTriggeredForGesture) {
+                lastHapticTriggeredForGesture = isPastThreshold
+                haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+            }
+            if (!isDragging) {
+                lastHapticTriggeredForGesture = false
+            }
+        }
 
         val draggableState = rememberDraggableState { delta ->
             coroutineScope.launch {
@@ -72,16 +97,19 @@ fun SwipeToReveal(
             }
         }
 
-        val isRevealed by remember { derivedStateOf { dragOffset.value != 0f } }
-
         fun snapToOffset(targetOffset: Float) {
             coroutineScope.launch {
                 dragOffset.animateTo(
                     targetOffset,
                     spring(stiffness = Spring.StiffnessMedium)
                 )
+                if (targetOffset == 0f) {
+                    isActionTriggered = false
+                }
             }
         }
+
+        val isDeleteRevealed by remember { derivedStateOf { dragOffset.value <= -revealWidthPx * 0.8f } }
 
         
         Box(
@@ -90,84 +118,99 @@ fun SwipeToReveal(
                 .background(Color.Transparent)
         ) {
             
-            val redColor = if (isCustomColorEnabled) FlareTheme.colors.accent else FlareTheme.colors.disconnectedRed
-            Box(
-                modifier = Modifier
-                    .fillMaxHeight()
-                    .align(Alignment.CenterEnd)
-                    .width(actionButtonWidthDp)
-                    .graphicsLayer {
-                        val progress = if (revealWidthPx > 0f) kotlin.math.abs(dragOffset.value.coerceAtMost(0f)) / revealWidthPx else 0f
-                        alpha = progress
-                    }
-                    .background(
-                        Brush.horizontalGradient(
-                            colors = listOf(
-                                redColor.copy(alpha = 0.85f),
-                                redColor
-                            )
-                        )
-                    )
-                    .clickable {
-                        onDeleteClick()
-                        snapToOffset(0f)
-                    },
-                contentAlignment = Alignment.Center
-            ) {
-                Icon(
-                    painter = painterResource(id = R.drawable.ic_close),
-                    contentDescription = "Delete",
-                    tint = Color.White,
-                    modifier = Modifier
-                        .size(24.dp)
-                        .graphicsLayer {
-                            val progress = if (revealWidthPx > 0f) kotlin.math.abs(dragOffset.value.coerceAtMost(0f)) / revealWidthPx else 0f
-                            scaleX = 0.5f + 0.5f * progress
-                            scaleY = 0.5f + 0.5f * progress
-                            alpha = progress
-                        }
-                )
-            }
+            if (dragOffset.value < 0f) {
+                val redColor = if (isCustomColorEnabled) FlareTheme.colors.accent else FlareTheme.colors.disconnectedRed
+                val deleteWidthDp = with(density) { (-dragOffset.value).toDp() }
+                val deleteProgress = (kotlin.math.abs(dragOffset.value) / revealWidthPx).coerceIn(0f, 1f)
 
-            
-            if (onChainClick != null) {
-                val chainColor = if (isCustomColorEnabled) FlareTheme.colors.accent else (if (isChained) FlareTheme.colors.disconnectedRed else FlareTheme.colors.connectedGreen)
                 Box(
                     modifier = Modifier
                         .fillMaxHeight()
-                        .align(Alignment.CenterStart)
-                        .width(actionButtonWidthDp)
-                        .graphicsLayer {
-                            val progress = if (revealWidthPx > 0f) kotlin.math.abs(dragOffset.value.coerceAtLeast(0f)) / revealWidthPx else 0f
-                            alpha = progress
-                        }
+                        .align(Alignment.CenterEnd)
+                        .width(deleteWidthDp)
+                        .clipToBounds()
                         .background(
                             Brush.horizontalGradient(
                                 colors = listOf(
-                                    chainColor,
-                                    chainColor.copy(alpha = 0.85f)
+                                    redColor.copy(alpha = 0.9f),
+                                    redColor
                                 )
                             )
                         )
                         .clickable {
-                            onChainClick()
+                            onDeleteClick()
                             snapToOffset(0f)
                         },
                     contentAlignment = Alignment.Center
                 ) {
                     Icon(
-                        painter = painterResource(id = R.drawable.ic_chain),
-                        contentDescription = "Chain",
+                        painter = painterResource(id = R.drawable.ic_close),
+                        contentDescription = "Delete",
                         tint = Color.White,
                         modifier = Modifier
                             .size(24.dp)
                             .graphicsLayer {
-                                val progress = if (revealWidthPx > 0f) kotlin.math.abs(dragOffset.value.coerceAtLeast(0f)) / revealWidthPx else 0f
-                                scaleX = 0.5f + 0.5f * progress
-                                scaleY = 0.5f + 0.5f * progress
-                                alpha = progress
+                                scaleX = 0.6f + 0.4f * deleteProgress
+                                scaleY = 0.6f + 0.4f * deleteProgress
+                                alpha = deleteProgress
                             }
                     )
+                }
+            }
+
+            
+            if (onChainClick != null && dragOffset.value > 0f) {
+                val chainColor = if (isCustomColorEnabled) {
+                    FlareTheme.colors.accent
+                } else {
+                    if (isChained) FlareTheme.colors.disconnectedRed else FlareTheme.colors.connectedGreen
+                }
+                val chainWidthDp = with(density) { dragOffset.value.toDp() }
+                val chainProgress = (dragOffset.value / thresholdPx).coerceIn(0f, 1f)
+
+                Box(
+                    modifier = Modifier
+                        .fillMaxHeight()
+                        .align(Alignment.CenterStart)
+                        .width(chainWidthDp)
+                        .clipToBounds()
+                        .background(
+                            Brush.horizontalGradient(
+                                colors = listOf(
+                                    chainColor,
+                                    chainColor.copy(alpha = 0.9f)
+                                )
+                            )
+                        ),
+                    contentAlignment = Alignment.Center
+                ) {
+                    val targetIconRes = if (isPastThreshold || isActionTriggered) {
+                        if (isChained) R.drawable.ic_close_circle_outline else R.drawable.ic_check_circle_outline
+                    } else {
+                        R.drawable.ic_chain
+                    }
+
+                    AnimatedContent(
+                        targetState = targetIconRes,
+                        transitionSpec = {
+                            (fadeIn(animationSpec = tween(180)) + scaleIn(initialScale = 0.7f, animationSpec = tween(180)))
+                                .togetherWith(fadeOut(animationSpec = tween(140)) + scaleOut(targetScale = 0.7f, animationSpec = tween(140)))
+                        },
+                        label = "chainIconTransition"
+                    ) { iconRes ->
+                        Icon(
+                            painter = painterResource(id = iconRes),
+                            contentDescription = null,
+                            tint = Color.White,
+                            modifier = Modifier
+                                .size(24.dp)
+                                .graphicsLayer {
+                                    scaleX = 0.6f + 0.4f * chainProgress
+                                    scaleY = 0.6f + 0.4f * chainProgress
+                                    alpha = chainProgress
+                                }
+                        )
+                    }
                 }
             }
         }
@@ -180,28 +223,37 @@ fun SwipeToReveal(
                 .draggable(
                     state = draggableState,
                     orientation = Orientation.Horizontal,
+                    onDragStarted = {
+                        isDragging = true
+                    },
                     onDragStopped = { velocity ->
-                        val targetOffset = if (velocity < -500f) {
-                            if (dragOffset.value > 0f) 0f else -revealWidthPx
-                        } else if (velocity > 500f) {
-                            if (dragOffset.value < 0f) 0f else if (onChainClick != null) revealWidthPx else 0f
-                        } else {
-                            if (dragOffset.value < -revealWidthPx * 0.45f) {
+                        isDragging = false
+                        if (dragOffset.value > 0f) {
+                            val triggered = dragOffset.value >= thresholdPx || (velocity > 500f && dragOffset.value > thresholdPx * 0.7f)
+                            if (triggered && onChainClick != null) {
+                                isActionTriggered = true
+                                onChainClick()
+                                haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+                            }
+                            snapToOffset(0f)
+                        } else if (dragOffset.value < 0f) {
+                            val targetOffset = if (velocity < -500f) {
                                 -revealWidthPx
-                            } else if (dragOffset.value > revealWidthPx * 0.45f && onChainClick != null) {
-                                revealWidthPx
+                            } else if (velocity > 500f) {
+                                0f
+                            } else if (dragOffset.value < -revealWidthPx * 0.5f) {
+                                -revealWidthPx
                             } else {
                                 0f
                             }
+                            snapToOffset(targetOffset)
                         }
-                        snapToOffset(targetOffset)
                     }
                 )
         ) {
             content()
 
-            
-            if (isRevealed) {
+            if (isDeleteRevealed) {
                 Box(
                     modifier = Modifier
                         .matchParentSize()

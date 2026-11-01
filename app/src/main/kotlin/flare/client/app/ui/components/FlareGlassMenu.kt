@@ -31,8 +31,10 @@ import androidx.compose.ui.window.Popup
 import androidx.compose.ui.window.PopupProperties
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.unit.IntOffset
+import dev.chrisbanes.haze.HazeInput
 import dev.chrisbanes.haze.HazeState
-import dev.chrisbanes.haze.hazeEffect
+import dev.chrisbanes.haze.blur.HazeBlurStyle
+import dev.chrisbanes.haze.blur.hazeBlur
 import flare.client.app.R
 import flare.client.app.util.GlassUtils
 import flare.client.app.ui.theme.FlareTheme
@@ -186,9 +188,15 @@ fun FlareGlassMenu(
                         )
                         .let {
                             if (hazeState != null) {
-                                it.background(if (flare.client.app.ui.theme.FlareTheme.effects.isBlurEnabled) androidx.compose.ui.graphics.Color.Transparent else flare.client.app.ui.theme.FlareTheme.colors.bgItem.copy(alpha = 0.95f)).hazeEffect(state = hazeState) {
-                                    blurRadius = 5.dp
-                                }
+                                it.background(if (flare.client.app.ui.theme.FlareTheme.effects.isBlurEnabled) androidx.compose.ui.graphics.Color.Transparent else flare.client.app.ui.theme.FlareTheme.colors.bgItem.copy(alpha = 0.95f))
+                                    .let { modifier ->
+                                        if (flare.client.app.ui.theme.FlareTheme.effects.isBlurEnabled) {
+                                            modifier.hazeBlur(
+                                                input = HazeInput.Sources(hazeState),
+                                                style = HazeBlurStyle { blurRadius(5.dp) }
+                                            )
+                                        } else modifier
+                                    }
                             } else {
                                 it.background(
                                     if (isDark) Color(0x661A1C1E) else Color(0x99FFFFFF)

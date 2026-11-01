@@ -27,9 +27,11 @@ import flare.client.app.data.model.SubscriptionEntity
 import flare.client.app.ui.components.*
 import flare.client.app.ui.viewmodel.VpnViewModel
 import androidx.compose.foundation.isSystemInDarkTheme
+import dev.chrisbanes.haze.HazeInput
 import dev.chrisbanes.haze.HazeState
+import dev.chrisbanes.haze.blur.HazeBlurStyle
+import dev.chrisbanes.haze.blur.hazeBlur
 import dev.chrisbanes.haze.hazeSource
-import dev.chrisbanes.haze.hazeEffect
 import flare.client.app.ui.theme.FlareTheme
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.background
@@ -292,8 +294,14 @@ fun HomeScreen(
                                             thickness = 5f,
                                             hasOutline = false
                                         )
-                                        .background(if (flare.client.app.ui.theme.FlareTheme.effects.isBlurEnabled) androidx.compose.ui.graphics.Color.Transparent else flare.client.app.ui.theme.FlareTheme.colors.bgItem.copy(alpha = 0.95f)).hazeEffect(state = hazeState) {
-                                            blurRadius = 2.5.dp
+                                        .background(if (flare.client.app.ui.theme.FlareTheme.effects.isBlurEnabled) androidx.compose.ui.graphics.Color.Transparent else flare.client.app.ui.theme.FlareTheme.colors.bgItem.copy(alpha = 0.95f))
+                                        .let {
+                                            if (flare.client.app.ui.theme.FlareTheme.effects.isBlurEnabled) {
+                                                it.hazeBlur(
+                                                    input = HazeInput.Sources(hazeState),
+                                                    style = HazeBlurStyle { blurRadius(2.5.dp) }
+                                                )
+                                            } else it
                                         }
                                         .background(
                                             color = if (isDarkTheme) Color(0xA0202228) else Color(0xA0FFFFFF),
@@ -609,8 +617,14 @@ fun HomeScreen(
                                     thickness = 5f,
                                     hasOutline = false
                                 )
-                                .background(if (flare.client.app.ui.theme.FlareTheme.effects.isBlurEnabled) androidx.compose.ui.graphics.Color.Transparent else flare.client.app.ui.theme.FlareTheme.colors.bgItem.copy(alpha = 0.95f)).hazeEffect(state = hazeState) {
-                                    blurRadius = 2.5.dp
+                                .background(if (flare.client.app.ui.theme.FlareTheme.effects.isBlurEnabled) androidx.compose.ui.graphics.Color.Transparent else flare.client.app.ui.theme.FlareTheme.colors.bgItem.copy(alpha = 0.95f))
+                                .let {
+                                    if (flare.client.app.ui.theme.FlareTheme.effects.isBlurEnabled) {
+                                        it.hazeBlur(
+                                            input = HazeInput.Sources(hazeState),
+                                            style = HazeBlurStyle { blurRadius(2.5.dp) }
+                                        )
+                                    } else it
                                 }
                                 .background(
                                     color = if (isDarkTheme) Color(0xA0202228) else Color(0xA0FFFFFF),

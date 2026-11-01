@@ -44,6 +44,7 @@ class SettingsViewModel : ViewModel() {
     var composeIsLiquidGlassEnabled by mutableStateOf(true)
     var composeIsCustomColorEnabled by mutableStateOf(false)
     var composeIsChangeLaunchButtonColorEnabled by mutableStateOf(false)
+    var composeBackgroundStyle by mutableStateOf(flare.client.app.data.SettingsManager.BG_STYLE_NEUTRAL)
     var composeAccentColorKey by mutableStateOf("")
     var composeAccentColor by mutableStateOf(Color(ThemeManager.COLOR_DEFAULT))
     var composePhotoSeed by mutableStateOf("default_seed")
@@ -80,6 +81,7 @@ class SettingsViewModel : ViewModel() {
     var composeMuxPadding by mutableStateOf(false)
     var composeRemoteDnsUrl by mutableStateOf("")
     var composeRemoteDnsMode by mutableStateOf("auto")
+    var composeRemoteDnsType by mutableStateOf("doh")
     var composeIsRemoteDnsDohEnabled by mutableStateOf(true)
     var composeIsRemoteDnsStrictlyTun by mutableStateOf(false)
     var composeIsFakeIpEnabled by mutableStateOf(false)
@@ -91,6 +93,10 @@ class SettingsViewModel : ViewModel() {
     var composeTlsSpoofMethod by mutableStateOf("wrong-ack")
     var composeFingerprint by mutableStateOf("auto")
     var composeIsChromeParrotEnabled by mutableStateOf(true)
+    var composeIsParallelDnsEnabled by mutableStateOf(true)
+    var composeSecondaryRemoteDnsMode by mutableStateOf("google")
+    var composeSecondaryRemoteDnsType by mutableStateOf("doh")
+    var composeSecondaryRemoteDnsUrl by mutableStateOf("")
 
     
     var composePingType by mutableStateOf("via proxy GET")
@@ -144,6 +150,7 @@ class SettingsViewModel : ViewModel() {
         composeMuxPadding = settings.muxPadding
         composeRemoteDnsUrl = settings.remoteDnsUrl
         composeRemoteDnsMode = settings.remoteDnsMode
+        composeRemoteDnsType = settings.remoteDnsType
         composeIsRemoteDnsDohEnabled = settings.isRemoteDnsDohEnabled
         composeIsRemoteDnsStrictlyTun = settings.isRemoteDnsStrictlyTun
         composeIsFakeIpEnabled = settings.isFakeIpEnabled
@@ -155,6 +162,10 @@ class SettingsViewModel : ViewModel() {
         composeTlsSpoofMethod = settings.tlsSpoofMethod
         composeFingerprint = settings.fingerprint
         composeIsChromeParrotEnabled = settings.isChromeParrotEnabled
+        composeIsParallelDnsEnabled = settings.isParallelDnsEnabled
+        composeSecondaryRemoteDnsMode = settings.secondaryRemoteDnsMode
+        composeSecondaryRemoteDnsType = settings.secondaryRemoteDnsType
+        composeSecondaryRemoteDnsUrl = settings.secondaryRemoteDnsUrl
     }
 
     fun syncPing(settings: SettingsManager) {
@@ -184,6 +195,7 @@ class SettingsViewModel : ViewModel() {
         composeIsLiquidGlassEnabled = settings.isLiquidGlassEnabled
         composeIsCustomColorEnabled = settings.isCustomColorEnabled
         composeIsChangeLaunchButtonColorEnabled = settings.isChangeLaunchButtonColorEnabled
+        composeBackgroundStyle = settings.backgroundStyle
         composeAccentColorKey = settings.accentColorKey
         composePhotoSeed = settings.photoSeed
         composeFontFamily = settings.fontFamily

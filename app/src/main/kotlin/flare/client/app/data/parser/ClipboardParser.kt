@@ -90,7 +90,7 @@ object ClipboardParser {
         return try {
             val json = JSONObject(text)
             val name = extractNameFromJson(context, json)
-            val isDoHEnabled = flare.client.app.data.SettingsManager(context).isRemoteDnsDohEnabled
+            val isDoHEnabled = true
             val configJson = V2RayConfigConverter.convertIfNeeded(text, isDoHEnabled)
             val protocol = try {
                 val outbounds = JSONObject(configJson).optJSONArray("outbounds")
@@ -405,7 +405,7 @@ object ClipboardParser {
         if (trimmed.startsWith("{") && trimmed.endsWith("}")) {
             val json = JSONObject(trimmed)
             val name = extractNameFromJson(context, json)
-            val isDoHEnabled = flare.client.app.data.SettingsManager(context).isRemoteDnsDohEnabled
+            val isDoHEnabled = true
             val configJson = V2RayConfigConverter.convertIfNeeded(trimmed, isDoHEnabled)
             val protocol = try {
                 val outbounds = JSONObject(configJson).optJSONArray("outbounds")
