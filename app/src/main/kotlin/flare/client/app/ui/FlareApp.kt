@@ -4,6 +4,7 @@ import okhttp3.OkHttpClient
 import okhttp3.Request
 import android.view.animation.DecelerateInterpolator
 import android.view.animation.OvershootInterpolator
+import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.EnterTransition
 import androidx.compose.animation.ExitTransition
 import androidx.compose.animation.fadeIn
@@ -66,6 +67,7 @@ import flare.client.app.ui.components.FlareBottomNav
 import flare.client.app.ui.components.FlareSideNav
 import flare.client.app.ui.navigation.Destination
 import flare.client.app.ui.components.FlareHomeBackground
+import flare.client.app.ui.components.background.PhotoBackground
 import flare.client.app.ui.MainViewModel
 import flare.client.app.ui.SettingsViewModel
 import flare.client.app.ui.WizardViewModel
@@ -370,17 +372,40 @@ fun FlareApp(
             onRootTabRequestHandled()
         }
 
+    val glassMenuOverlayState = remember { flare.client.app.ui.components.GlassMenuOverlayState() }
+    androidx.compose.runtime.CompositionLocalProvider(
+        flare.client.app.ui.components.LocalGlassMenuOverlay provides glassMenuOverlayState
+    ) {
     Box(modifier = Modifier.fillMaxSize()) {
-        FlareHomeBackground(
-            backgroundType = settingsViewModel.composeBackgroundType,
-            isAnimationEnabled = settingsViewModel.composeIsAnimationEnabled && (currentRoute == Destination.Home.route && (rootPagerState.currentPage == 1 || rootPagerState.currentPage == 2)),
-            animationSpeed = settingsViewModel.composeGradientSpeed,
-            photoSeed = settingsViewModel.composePhotoSeed,
+        val isMainHomeScreen = currentRoute == Destination.Home.route && rootPagerState.currentPage == 1
+        val backgroundType = settingsViewModel.composeBackgroundType
+        Box(
             modifier = Modifier
                 .fillMaxSize()
                 .graphicsLayer(compositingStrategy = CompositingStrategy.Offscreen)
-                .let { if (FlareTheme.effects.isBlurEnabled) it.hazeSource(state = appHazeState) else it }
-        )
+                .let { if (FlareTheme.effects.isBlurEnabled) it.hazeSource(state = appHazeState, zIndex = -1f) else it }
+        ) {
+            FlareHomeBackground(
+                backgroundType = if (backgroundType == 3) 0 else backgroundType,
+                isAnimationEnabled = settingsViewModel.composeIsAnimationEnabled && (currentRoute == Destination.Home.route && (rootPagerState.currentPage == 1 || rootPagerState.currentPage == 2)),
+                animationSpeed = settingsViewModel.composeGradientSpeed,
+                modifier = Modifier.fillMaxSize()
+            )
+            if (backgroundType == 3) {
+                AnimatedVisibility(
+                    visible = isMainHomeScreen,
+                    modifier = Modifier.fillMaxSize(),
+                    enter = fadeIn(animationSpec = tween(ROOT_TAB_ENTER_DURATION)),
+                    exit = fadeOut(animationSpec = tween(ROOT_TAB_EXIT_DURATION))
+                ) {
+                    PhotoBackground(
+                        photoSeed = settingsViewModel.composePhotoSeed,
+                        blurEnabled = settingsViewModel.composePhotoBlurEnabled,
+                        blurIntensity = settingsViewModel.composePhotoBlurIntensity
+                    )
+                }
+            }
+        }
 
         val contentPaddingStart = if (isLandscape && isBottomNavVisible) 72.dp else 0.dp
 
@@ -666,6 +691,10 @@ fun FlareApp(
             }
         }
 
+        flare.client.app.ui.components.GlassMenuOverlayHost(
+            state = glassMenuOverlayState
+        )
+
         ComposeNotificationHost(
             accentColor = Color(accentColor),
             hazeState = appHazeState
@@ -679,6 +708,7 @@ fun FlareApp(
                 onRestartRequired = onRestartRequired
             )
         }
+    }
     }
 }
 }

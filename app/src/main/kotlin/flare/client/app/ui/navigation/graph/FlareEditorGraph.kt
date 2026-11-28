@@ -71,7 +71,7 @@ internal fun NavGraphBuilder.flareEditorGraph(
                     .let { if (FlareTheme.effects.isBlurEnabled) it.hazeSource(state = appHazeState) else it }
             ) {
                 FlareHomeBackground(
-                    backgroundType = settingsViewModel.composeBackgroundType,
+                    backgroundType = if (settingsViewModel.composeBackgroundType == 3) 0 else settingsViewModel.composeBackgroundType,
                     isAnimationEnabled = settingsViewModel.composeIsAnimationEnabled && (currentRoute() == Destination.JsonEditor.route),
                     animationSpeed = settingsViewModel.composeGradientSpeed,
                     photoSeed = settingsViewModel.composePhotoSeed,
@@ -142,7 +142,7 @@ internal fun NavGraphBuilder.flareEditorGraph(
                     .let { if (FlareTheme.effects.isBlurEnabled) it.hazeSource(state = appHazeState) else it }
             ) {
                 FlareHomeBackground(
-                    backgroundType = settingsViewModel.composeBackgroundType,
+                    backgroundType = if (settingsViewModel.composeBackgroundType == 3) 0 else settingsViewModel.composeBackgroundType,
                     isAnimationEnabled = settingsViewModel.composeIsAnimationEnabled && (currentRoute() == Destination.SimpleEditor.route),
                     animationSpeed = settingsViewModel.composeGradientSpeed,
                     photoSeed = settingsViewModel.composePhotoSeed,

@@ -62,6 +62,19 @@ class ThemeManager(
         
         const val COLOR_MATERIAL_YOU     = COLOR_DEFAULT
         const val COLOR_MATERIAL_YOU_END = COLOR_DEFAULT_END
+
+        const val KEY_CUSTOM = "custom"
+
+        fun lightenColor(color: Int, factor: Float): Int {
+            val a = android.graphics.Color.alpha(color)
+            val r = android.graphics.Color.red(color)
+            val g = android.graphics.Color.green(color)
+            val b = android.graphics.Color.blue(color)
+            val nr = (r + (255 - r) * factor).toInt().coerceIn(0, 255)
+            val ng = (g + (255 - g) * factor).toInt().coerceIn(0, 255)
+            val nb = (b + (255 - b) * factor).toInt().coerceIn(0, 255)
+            return android.graphics.Color.argb(a, nr, ng, nb)
+        }
     }
 
 
@@ -104,6 +117,10 @@ class ThemeManager(
 
     fun getColorsForKey(key: String): Pair<Int, Int> = when (key) {
         "material_you" -> getMaterialYouColors()
+        KEY_CUSTOM   -> {
+            val custom = settings.customAccentColor
+            Pair(custom, lightenColor(custom, 0.35f))
+        }
         "green"      -> Pair(COLOR_GREEN,  COLOR_GREEN_END)
         "purple"     -> Pair(COLOR_PURPLE, COLOR_PURPLE_END)
         "red"        -> Pair(COLOR_RED,    COLOR_RED_END)

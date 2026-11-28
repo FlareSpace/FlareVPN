@@ -19,6 +19,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
@@ -73,6 +74,7 @@ fun ThemeSettingsScreen(
     isCustomColorEnabled: Boolean,
     accentColorKey: String,
     accentColor: Color,
+    customAccentColor: Color,
     isChangeLaunchButtonColorEnabled: Boolean,
     onBack: () -> Unit,
     onThemeClick: (Int) -> Unit,
@@ -83,9 +85,13 @@ fun ThemeSettingsScreen(
     onSpeedChange: (Float) -> Unit,
     onCustomColorToggle: (Boolean) -> Unit,
     onColorKeySelect: (String) -> Unit,
+    onCustomColorChange: (Color) -> Unit,
     onChangeLaunchButtonColorToggle: (Boolean) -> Unit,
-    onUpdatePhotoClick: () -> Unit,
-    isDownloadingPhoto: Boolean,
+    onSelectPhoto: () -> Unit,
+    photoBlurEnabled: Boolean,
+    onPhotoBlurToggle: (Boolean) -> Unit,
+    photoBlurIntensity: Int,
+    onPhotoBlurIntensityChange: (Int) -> Unit,
     isBlurEnabled: Boolean,
     onBlurToggle: (Boolean) -> Unit,
     isLiquidGlassEnabled: Boolean,
@@ -193,7 +199,9 @@ fun ThemeSettingsScreen(
                             DividerItem()
                             ColorPickerItem(
                                 selectedKey = accentColorKey,
-                                onKeySelect = onColorKeySelect
+                                customColor = customAccentColor,
+                                onKeySelect = onColorKeySelect,
+                                onCustomColorChange = onCustomColorChange
                             )
                         }
                     }
@@ -209,19 +217,17 @@ fun ThemeSettingsScreen(
                         label = I18n.strings.settings_bg_effect_label,
                         value = when (backgroundType) {
                             1 -> I18n.strings.settings_bg_effect_gradient
-                            2 -> I18n.strings.settings_bg_effect_shapes
                             3 -> I18n.strings.settings_bg_effect_photo
                             else -> I18n.strings.settings_bg_effect_none
                         },
                         accentColor = colors.accent,
                         menuItems = listOf(
-                            I18n.strings.settings_bg_effect_none,
-                            I18n.strings.settings_bg_effect_gradient,
-                            I18n.strings.settings_bg_effect_shapes,
-                            I18n.strings.settings_bg_effect_photo
-                        ).mapIndexed { i, opt ->
-                            flare.client.app.util.GlassUtils.MenuItem(i, opt) {
-                                onBackgroundTypeClick(i)
+                            I18n.strings.settings_bg_effect_none to 0,
+                            I18n.strings.settings_bg_effect_gradient to 1,
+                            I18n.strings.settings_bg_effect_photo to 3
+                        ).map { (opt, typeValue) ->
+                            flare.client.app.util.GlassUtils.MenuItem(typeValue, opt) {
+                                onBackgroundTypeClick(typeValue)
                             }
                         },
                         hazeState = hazeState,
@@ -263,42 +269,49 @@ fun ThemeSettingsScreen(
                         Column {
                             DividerItem()
                             SettingsItem(
-                                label = I18n.strings.settings_bg_effect_update_photo,
+                                label = I18n.strings.settings_bg_effect_select_photo,
                                 value = "",
                                 accentColor = colors.accent,
-                                onClick = {
-                                    if (!isDownloadingPhoto) {
-                                        onUpdatePhotoClick()
-                                    }
-                                },
-                                isBottom = true,
+                                onClick = onSelectPhoto,
                                 hazeState = hazeState,
                                 trailingContent = {
                                     FlareGlassButton(
-                                        onClick = {
-                                            if (!isDownloadingPhoto) {
-                                                onUpdatePhotoClick()
-                                            }
-                                        },
-                                        enabled = !isDownloadingPhoto
+                                        onClick = onSelectPhoto
                                     ) {
-                                        if (isDownloadingPhoto) {
-                                            CircularProgressIndicator(
-                                                modifier = Modifier.size(14.dp),
-                                                color = colors.accent,
-                                                strokeWidth = 2.dp
-                                            )
-                                        } else {
-                                            Icon(
-                                                painter = painterResource(R.drawable.ic_refresh),
-                                                contentDescription = null,
-                                                tint = colors.textPrimary,
-                                                modifier = Modifier.size(14.dp)
-                                            )
-                                        }
+                                        Icon(
+                                            painter = painterResource(R.drawable.ic_photo),
+                                            contentDescription = null,
+                                            tint = colors.textPrimary,
+                                            modifier = Modifier.size(14.dp)
+                                        )
                                     }
                                 }
                             )
+                            DividerItem()
+                            SettingsToggleItem(
+                                label = I18n.strings.settings_effect_blur,
+                                checked = photoBlurEnabled,
+                                accentColor = colors.accent,
+                                onCheckedChange = onPhotoBlurToggle,
+                                isMiddle = photoBlurEnabled,
+                                isBottom = !photoBlurEnabled
+                            )
+
+                            AnimatedVisibility(visible = photoBlurEnabled) {
+                                Column {
+                                    DividerItem()
+                                    flare.client.app.ui.components.FlareSliderItem(
+                                        label = I18n.strings.settings_bg_effect_photo_blur_intensity,
+                                        valueText = "$photoBlurIntensity%",
+                                        value = photoBlurIntensity.toFloat(),
+                                        valueRange = 1f..100f,
+                                        step = 1f,
+                                        accentColor = colors.accent,
+                                        onValueChange = { onPhotoBlurIntensityChange(it.toInt()) },
+                                        isBottom = true
+                                    )
+                                }
+                            }
                         }
                     }
                 }
@@ -635,11 +648,13 @@ fun DividerItem() {
 @Composable
 fun ColorPickerItem(
     selectedKey: String,
-    onKeySelect: (String) -> Unit
+    customColor: Color,
+    onKeySelect: (String) -> Unit,
+    onCustomColorChange: (Color) -> Unit
 ) {
     val colors = FlareTheme.colors
     val colorKeys = listOf(
-        "material_you", "green", "purple", "red", "pink", "orange", "indigo", "cyan", "amber", "violet", "teal",
+        "material_you", "custom", "green", "purple", "red", "pink", "orange", "indigo", "cyan", "amber", "violet", "teal",
         "lime", "candy_blue", "sunset", "lavender"
     )
 
@@ -664,6 +679,7 @@ fun ColorPickerItem(
  
                 val color = when (key) {
                     "material_you" -> colors.accent
+                    "custom" -> customColor
                     "green" -> Color(0xFF34C759)
                     "purple" -> Color(0xFF9B59B6)
                     "red" -> Color(0xFFFF453A)
@@ -681,16 +697,18 @@ fun ColorPickerItem(
                     else -> colors.accent
                 }
 
+                val shape = if (isSelected) RoundedCornerShape(14.dp) else CircleShape
                 Box(
                     modifier = Modifier
                         .size(48.dp)
+                        .clip(shape)
                         .background(
-                            color = color,
-                            shape = if (isSelected) RoundedCornerShape(14.dp) else CircleShape
+                            color = if (key == "custom") Color.Transparent else color,
+                            shape = shape
                         )
                         .then(
                             if (isSelected) Modifier.border(
-                                2.5.dp, Color.White, RoundedCornerShape(14.dp)
+                                2.5.dp, if (key == "custom") colors.accent else Color.White, shape
                             ) else Modifier
                         )
                         .clickable(
@@ -700,17 +718,160 @@ fun ColorPickerItem(
                         ),
                     contentAlignment = Alignment.Center
                 ) {
-                    if (key == "material_you") {
-                        Icon(
-                            painter = painterResource(R.drawable.ic_android),
-                            contentDescription = null,
-                            tint = Color.White.copy(alpha = 0.8f),
-                            modifier = Modifier.size(28.dp).padding(4.dp)
-                        )
+                    when (key) {
+                        "material_you" -> {
+                            Icon(
+                                painter = painterResource(R.drawable.ic_android),
+                                contentDescription = null,
+                                tint = Color.White.copy(alpha = 0.8f),
+                                modifier = Modifier.size(28.dp).padding(4.dp)
+                            )
+                        }
+                        "custom" -> {
+                            Canvas(modifier = Modifier.matchParentSize()) {
+                                drawRect(Color.Black, size = Size(size.width / 2f, size.height))
+                                drawRect(
+                                    Color.White,
+                                    topLeft = Offset(size.width / 2f, 0f),
+                                    size = Size(size.width / 2f, size.height)
+                                )
+                            }
+                            Box(
+                                modifier = Modifier
+                                    .fillMaxHeight()
+                                    .fillMaxWidth(0.5f)
+                                    .align(Alignment.CenterStart)
+                                    .clipToBounds()
+                            ) {
+                                Icon(
+                                    painter = painterResource(R.drawable.ic_edit),
+                                    contentDescription = null,
+                                    tint = Color.White,
+                                    modifier = Modifier
+                                        .size(24.dp)
+                                        .align(Alignment.Center)
+                                        .offset(x = 12.dp)
+                                )
+                            }
+                            Box(
+                                modifier = Modifier
+                                    .fillMaxHeight()
+                                    .fillMaxWidth(0.5f)
+                                    .align(Alignment.CenterEnd)
+                                    .clipToBounds()
+                            ) {
+                                Icon(
+                                    painter = painterResource(R.drawable.ic_edit),
+                                    contentDescription = null,
+                                    tint = Color.Black,
+                                    modifier = Modifier
+                                        .size(24.dp)
+                                        .align(Alignment.Center)
+                                        .offset(x = (-12).dp)
+                                )
+                            }
+                        }
                     }
                 }
             }
         }
+
+        AnimatedVisibility(
+            visible = selectedKey == "custom",
+            enter = expandVertically() + fadeIn(),
+            exit = shrinkVertically() + fadeOut()
+        ) {
+            CustomColorSlider(
+                color = customColor,
+                onColorChange = onCustomColorChange
+            )
+        }
+    }
+}
+
+@Composable
+private fun CustomColorSlider(
+    color: Color,
+    onColorChange: (Color) -> Unit
+) {
+    val density = LocalDensity.current
+    val thumbRadiusPx = with(density) { 13.dp.toPx() }
+    val trackHeightPx = with(density) { 18.dp.toPx() }
+
+    val currentHue = remember(color) {
+        val hsv = FloatArray(3)
+        android.graphics.Color.colorToHSV(color.toArgb(), hsv)
+        hsv[0]
+    }
+
+    fun colorForHue(hue: Float): Color =
+        Color(android.graphics.Color.HSVToColor(floatArrayOf(hue.coerceIn(0f, 359.9f), 1f, 1f)))
+
+    Canvas(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(top = 14.dp)
+            .height(40.dp)
+            .pointerInput(Unit) {
+                awaitEachGesture {
+                    val down = awaitFirstDown()
+
+                    fun update(px: Float) {
+                        val left = thumbRadiusPx
+                        val width = (size.width - thumbRadiusPx * 2f).coerceAtLeast(1f)
+                        val fraction = ((px - left) / width).coerceIn(0f, 1f)
+                        onColorChange(colorForHue(fraction * 359.9f))
+                    }
+
+                    update(down.position.x)
+                    down.consume()
+
+                    while (true) {
+                        val event = awaitPointerEvent()
+                        val change = event.changes.firstOrNull { it.id == down.id } ?: break
+                        if (!change.pressed) break
+                        update(change.position.x)
+                        change.consume()
+                    }
+                }
+            }
+    ) {
+        val left = thumbRadiusPx
+        val trackWidth = size.width - thumbRadiusPx * 2f
+        val top = (size.height - trackHeightPx) / 2f
+        val gradientColors = List(13) { index ->
+            Color(android.graphics.Color.HSVToColor(floatArrayOf(index * 30f, 1f, 1f)))
+        }
+
+        drawRoundRect(
+            brush = Brush.horizontalGradient(
+                colors = gradientColors,
+                startX = left,
+                endX = left + trackWidth
+            ),
+            topLeft = Offset(left, top),
+            size = Size(trackWidth, trackHeightPx),
+            cornerRadius = CornerRadius(trackHeightPx / 2f)
+        )
+
+        val centerX = left + (currentHue / 359.9f).coerceIn(0f, 1f) * trackWidth
+        val centerY = size.height / 2f
+
+        drawCircle(
+            color = Color.Black.copy(alpha = 0.18f),
+            radius = thumbRadiusPx + 2.dp.toPx(),
+            center = Offset(centerX, centerY + 1.dp.toPx())
+        )
+        drawCircle(
+            color = Color.White,
+            radius = thumbRadiusPx,
+            center = Offset(centerX, centerY)
+        )
+        drawCircle(
+            color = Color(android.graphics.Color.HSVToColor(floatArrayOf(currentHue, 1f, 1f))),
+            radius = thumbRadiusPx - 4.dp.toPx(),
+            center = Offset(centerX, centerY)
+        )
     }
 }
 

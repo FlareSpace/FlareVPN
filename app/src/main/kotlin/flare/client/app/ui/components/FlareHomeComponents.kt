@@ -82,30 +82,28 @@ fun FlareHomeBackground(
     isAnimationEnabled: Boolean = true,
     animationSpeed: Float = 1.0f,
     photoSeed: String = "default_seed",
+    photoBlurEnabled: Boolean = false,
+    photoBlurIntensity: Int = 50,
     modifier: Modifier = Modifier
 ) {
     val themeColors = FlareTheme.colors
     val isDark = themeColors.isDark
-
-    when (backgroundType) {
-        0 -> {
-            Box(modifier = modifier.fillMaxSize().background(themeColors.bgDark))
-            return
-        }
-        2 -> {
-            flare.client.app.ui.components.background.AuroraBackground(
-                modifier = modifier
-            )
-            return
-        }
-        3 -> {
-            flare.client.app.ui.components.background.PhotoBackground(
-                modifier = modifier,
-                isDark = isDark,
-                photoSeed = photoSeed
-            )
-            return
-        }
+    if (backgroundType == 0) {
+        Box(
+            modifier = modifier
+                .fillMaxSize()
+                .background(themeColors.gradientBase)
+        )
+        return
+    }
+    if (backgroundType == 3) {
+        flare.client.app.ui.components.background.PhotoBackground(
+            modifier = modifier,
+            photoSeed = photoSeed,
+            blurEnabled = photoBlurEnabled,
+            blurIntensity = photoBlurIntensity
+        )
+        return
     }
 
     var time by remember { mutableStateOf(0f) }

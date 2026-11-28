@@ -41,12 +41,15 @@ class SettingsViewModel : ViewModel() {
     var composeIsAnimationEnabled by mutableStateOf(true)
     var composeGradientSpeed by mutableStateOf(1.0f)
     var composeIsBlurEnabled by mutableStateOf(true)
+    var composePhotoBlurEnabled by mutableStateOf(false)
+    var composePhotoBlurIntensity by mutableStateOf(50)
     var composeIsLiquidGlassEnabled by mutableStateOf(true)
     var composeIsCustomColorEnabled by mutableStateOf(false)
     var composeIsChangeLaunchButtonColorEnabled by mutableStateOf(false)
     var composeBackgroundStyle by mutableStateOf(flare.client.app.data.SettingsManager.BG_STYLE_NEUTRAL)
     var composeAccentColorKey by mutableStateOf("")
     var composeAccentColor by mutableStateOf(Color(ThemeManager.COLOR_DEFAULT))
+    var composeCustomAccentColor by mutableStateOf(ThemeManager.COLOR_DEFAULT)
     var composePhotoSeed by mutableStateOf("default_seed")
     var composeIsDownloadingPhoto by mutableStateOf(false)
     var composeFontFamily by mutableStateOf("geologica")
@@ -197,7 +200,10 @@ class SettingsViewModel : ViewModel() {
         composeIsChangeLaunchButtonColorEnabled = settings.isChangeLaunchButtonColorEnabled
         composeBackgroundStyle = settings.backgroundStyle
         composeAccentColorKey = settings.accentColorKey
+        composeCustomAccentColor = settings.customAccentColor
         composePhotoSeed = settings.photoSeed
+        composePhotoBlurEnabled = settings.photoBlurEnabled
+        composePhotoBlurIntensity = settings.photoBlurIntensity
         composeFontFamily = settings.fontFamily
     }
 }

@@ -1340,6 +1340,18 @@ class MainActivity : AppCompatActivity() {
                 }
             }
         }
+
+        lifecycleScope.launch {
+            androidx.compose.runtime.snapshotFlow { settingsViewModel.composeCustomAccentColor }.collect {
+                if (mainUiInitialized &&
+                    settingsViewModel.composeIsCustomColorEnabled &&
+                    settingsViewModel.composeAccentColorKey == ThemeManager.KEY_CUSTOM
+                ) {
+                    val (accent, accentEnd) = themeManager.getColorsForKey(ThemeManager.KEY_CUSTOM)
+                    themeManager.applyAccentColorsToUI(accent, accentEnd)
+                }
+            }
+        }
     }
 
 

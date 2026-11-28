@@ -701,7 +701,8 @@ fun SubscriptionCard(
                                         onDismissRequest = { menuExpanded = false },
                                         items = items,
                                         hazeState = hazeState,
-                                        alignment = Alignment.TopEnd
+                                        alignment = Alignment.TopEnd,
+                                        expandFromAnchor = true
                                     )
                                 }
                             }

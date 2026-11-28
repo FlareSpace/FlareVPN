@@ -126,7 +126,7 @@ fun SettingsDetailContainer(
                 .let { if (appHazeState != null && flare.client.app.ui.theme.FlareTheme.effects.isBlurEnabled) it.hazeSource(state = appHazeState) else it }
         ) {
             flare.client.app.ui.components.FlareHomeBackground(
-                backgroundType = settingsViewModel.composeBackgroundType,
+                backgroundType = if (settingsViewModel.composeBackgroundType == 3) 0 else settingsViewModel.composeBackgroundType,
                 isAnimationEnabled = false,
                 animationSpeed = settingsViewModel.composeGradientSpeed,
                 photoSeed = settingsViewModel.composePhotoSeed,

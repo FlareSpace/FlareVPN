@@ -21,8 +21,8 @@ android {
         applicationId = "flare.client.app"
         minSdk = 26
         targetSdk = 36
-        versionCode = 38
-        versionName = "1.3.12"
+        versionCode = 39
+        versionName = "1.3.13"
 
         ndk {
             abiFilters.addAll(listOf("armeabi-v7a", "arm64-v8a"))

@@ -230,6 +230,14 @@ class SettingsManager(private val context: Context) {
         get() = prefs.getBoolean("blur_enabled", true)
         set(value) = prefs.edit().putBoolean("blur_enabled", value).apply()
 
+    var photoBlurEnabled: Boolean
+        get() = prefs.getBoolean("photo_blur_enabled", false)
+        set(value) = prefs.edit().putBoolean("photo_blur_enabled", value).apply()
+
+    var photoBlurIntensity: Int
+        get() = prefs.getInt("photo_blur_intensity", 50)
+        set(value) = prefs.edit().putInt("photo_blur_intensity", value.coerceIn(1, 100)).apply()
+
     var isLiquidGlassEnabled: Boolean
         get() = prefs.getBoolean("liquid_glass_enabled", true)
         set(value) = prefs.edit().putBoolean("liquid_glass_enabled", value).apply()
@@ -307,6 +315,10 @@ class SettingsManager(private val context: Context) {
     var accentColorKey: String
         get() = prefs.getString("accent_color_key", "default") ?: "default"
         set(value) = prefs.edit().putString("accent_color_key", value).apply()
+
+    var customAccentColor: Int
+        get() = prefs.getInt("custom_accent_color", 0xFF5B8CFF.toInt())
+        set(value) = prefs.edit().putInt("custom_accent_color", value).apply()
 
     var appLanguage: String
         get() = prefs.getString("app_language", "auto") ?: "auto"

@@ -18,46 +18,50 @@ import java.io.File
 
 @Composable
 fun PhotoBackground(
-    modifier: Modifier = Modifier,
-    isDark: Boolean,
-    
-    
-    photoSeed: String = "default_seed"
+    photoSeed: String = "default",
+    blurEnabled: Boolean = false,
+    blurIntensity: Int = 50,
+    modifier: Modifier = Modifier
 ) {
     val context = LocalContext.current
+    val isDark = FlareTheme.colors.isDark
+
+    val overlayColor = if (isDark) {
+        Color.Black.copy(alpha = 0.3f)
+    } else {
+        Color.White.copy(alpha = 0.1f)
+    }
+
     val fileToLoad = File(context.filesDir, "background_photo.jpg")
     val fileExists = fileToLoad.exists()
-    val overlayColor = if (isDark) Color.Black.copy(alpha = 0.55f) else Color.White.copy(alpha = 0.45f)
+    val blurRadius = if (blurEnabled) (blurIntensity.coerceIn(1, 100) / 100f * 25f).dp else 0.dp
 
     Box(modifier = modifier.fillMaxSize()) {
         if (fileExists) {
             AsyncImage(
                 model = ImageRequest.Builder(context)
                     .data(fileToLoad)
+                    .crossfade(300)
                     .memoryCacheKey("background_photo_$photoSeed")
                     .diskCacheKey("background_photo_$photoSeed")
-                    .crossfade(300)
                     .build(),
                 contentDescription = null,
                 contentScale = ContentScale.Crop,
                 modifier = Modifier
                     .fillMaxSize()
-                    .blur(24.dp)
+                    .then(if (blurEnabled) Modifier.blur(blurRadius) else Modifier)
+            )
+            Box(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .background(overlayColor)
             )
         } else {
-            
             Box(
                 modifier = Modifier
                     .fillMaxSize()
                     .background(FlareTheme.colors.gradientBase)
             )
         }
-
-        
-        Box(
-            modifier = Modifier
-                .fillMaxSize()
-                .background(overlayColor)
-        )
     }
 }

@@ -25,6 +25,8 @@ interface SettingsStrings {
     val settings_bg_effect_shapes: String
     val settings_bg_effect_photo: String
     val settings_bg_effect_update_photo: String
+    val settings_bg_effect_select_photo: String
+    val settings_bg_effect_photo_blur_intensity: String
     val settings_header_interface: String
     val settings_ui_type_label: String
     val settings_ui_type_standard: String
@@ -330,6 +332,8 @@ object RuSettingsStrings : SettingsStrings {
     override val settings_bg_effect_shapes : String = "Фигуры"
     override val settings_bg_effect_photo : String = "Фото"
     override val settings_bg_effect_update_photo : String = "Обновить фото"
+    override val settings_bg_effect_select_photo : String = "Выбрать фото"
+    override val settings_bg_effect_photo_blur_intensity : String = "Сила размытия"
     override val settings_header_interface : String = "Интерфейс"
     override val settings_ui_type_label : String = "Тип оформления"
     override val settings_ui_type_standard : String = "Классический"
@@ -635,6 +639,8 @@ object EnSettingsStrings : SettingsStrings {
     override val settings_bg_effect_shapes : String = "Shapes"
     override val settings_bg_effect_photo : String = "Photo"
     override val settings_bg_effect_update_photo : String = "Update photo"
+    override val settings_bg_effect_select_photo : String = "Select photo"
+    override val settings_bg_effect_photo_blur_intensity : String = "Blur intensity"
     override val settings_header_interface : String = "Interface"
     override val settings_ui_type_label : String = "UI Type"
     override val settings_ui_type_standard : String = "Classic"

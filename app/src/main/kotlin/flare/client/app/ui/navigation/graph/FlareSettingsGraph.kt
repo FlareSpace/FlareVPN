@@ -1,10 +1,14 @@
 package flare.client.app.ui.navigation.graph
 
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.PickVisualMediaRequest
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.ScrollState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.toArgb
 import androidx.navigation.NavGraphBuilder
 import androidx.navigation.NavHostController
 import androidx.navigation.compose.composable
@@ -513,6 +517,53 @@ internal fun NavGraphBuilder.flareSettingsGraph(
     }
 
     composable(Destination.ThemeSettings.route) {
+        val photoPickerLauncher = rememberLauncherForActivityResult(
+            contract = ActivityResultContracts.PickVisualMedia()
+        ) { uri ->
+            if (uri != null) {
+                coroutineScope.launch {
+                    val context = navController.context
+                    val saved = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+                        try {
+                            val outFile = java.io.File(context.filesDir, "background_photo.jpg")
+                            context.contentResolver.openInputStream(uri)?.use { input ->
+                                outFile.outputStream().use { out ->
+                                    input.copyTo(out)
+                                }
+                            } ?: return@withContext false
+
+                            context.filesDir.listFiles()?.forEach { file ->
+                                if (file.name.startsWith("bg_") && file.name.endsWith(".jpg")) {
+                                    file.delete()
+                                }
+                            }
+                            true
+                        } catch (e: Exception) {
+                            android.util.Log.e("FlareVPN", "Error saving selected photo", e)
+                            false
+                        }
+                    }
+
+                    if (saved) {
+                        val newSeed = System.currentTimeMillis().toString()
+                        settings.photoSeed = newSeed
+                        settingsViewModel.composePhotoSeed = newSeed
+                        AppNotificationManager.showNotification(
+                            NotificationType.SUCCESS,
+                            "Фон успешно обновлен",
+                            3
+                        )
+                    } else {
+                        AppNotificationManager.showNotification(
+                            NotificationType.ERROR,
+                            "Не удалось загрузить фото",
+                            3
+                        )
+                    }
+                }
+            }
+        }
+
         SettingsDetailContainer(
             route = Destination.ThemeSettings.route,
             currentRoute = currentRoute(),
@@ -535,6 +586,7 @@ internal fun NavGraphBuilder.flareSettingsGraph(
                 isCustomColorEnabled = settingsViewModel.composeIsCustomColorEnabled,
                 accentColorKey = settingsViewModel.composeAccentColorKey,
                 accentColor = settingsViewModel.composeAccentColor,
+                customAccentColor = Color(settingsViewModel.composeCustomAccentColor),
                 isChangeLaunchButtonColorEnabled = settingsViewModel.composeIsChangeLaunchButtonColorEnabled,
                 onBack = { navController.popBackStack() },
                 onThemeClick = onThemeClick,
@@ -580,99 +632,34 @@ internal fun NavGraphBuilder.flareSettingsGraph(
                     settings.accentColorKey = it
                     settingsViewModel.composeAccentColorKey = it
                 },
+                onCustomColorChange = { color ->
+                    val argb = color.toArgb()
+                    settings.customAccentColor = argb
+                    settingsViewModel.composeCustomAccentColor = argb
+                    if (settings.accentColorKey != flare.client.app.ui.manager.ThemeManager.KEY_CUSTOM) {
+                        settings.accentColorKey = flare.client.app.ui.manager.ThemeManager.KEY_CUSTOM
+                        settingsViewModel.composeAccentColorKey = flare.client.app.ui.manager.ThemeManager.KEY_CUSTOM
+                    }
+                },
                 onChangeLaunchButtonColorToggle = {
                     settings.isChangeLaunchButtonColorEnabled = it
                     settingsViewModel.composeIsChangeLaunchButtonColorEnabled = it
                 },
-                isDownloadingPhoto = settingsViewModel.composeIsDownloadingPhoto,
-                onUpdatePhotoClick = {
-                    coroutineScope.launch {
-                        settingsViewModel.composeIsDownloadingPhoto = true
-
-                        kotlinx.coroutines.delay(50)
-                        try {
-                            val newSeed = (1..1000000).random().toString()
-                            val tags = listOf("nature", "landscape", "city", "neon", "abstract", "architecture", "space")
-                            val randomTag = tags.random()
-                            val url = "https://loremflickr.com/1080/1920/$randomTag?lock=$newSeed"
-                            android.util.Log.d("FlareVPN", "Downloading photo with OkHttp3: $url")
-
-                            val downloaded = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
-                                try {
-                                    val client = okhttp3.OkHttpClient.Builder()
-                                        .followRedirects(true)
-                                        .followSslRedirects(true)
-                                        .connectTimeout(15, java.util.concurrent.TimeUnit.SECONDS)
-                                        .readTimeout(15, java.util.concurrent.TimeUnit.SECONDS)
-                                        .build()
-
-                                    val request = okhttp3.Request.Builder()
-                                        .url(url)
-                                        .header("User-Agent", "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36")
-                                        .header("Cache-Control", "no-cache, no-store, must-revalidate")
-                                        .header("Pragma", "no-cache")
-                                        .build()
-
-                                    val response = client.newCall(request).execute()
-                                    android.util.Log.d("FlareVPN", "Response code: ${response.code}")
-
-                                    if (!response.isSuccessful) {
-                                        response.close()
-                                        return@withContext false
-                                    }
-
-                                    val body = response.body
-
-                                    val context = navController.context
-                                    val outFile = java.io.File(context.filesDir, "background_photo.jpg")
-
-                                    outFile.outputStream().use { out ->
-                                        body.byteStream().copyTo(out)
-                                    }
-                                    response.close()
-
-
-                                    context.filesDir.listFiles()?.forEach { file ->
-                                        if (file.name.startsWith("bg_") && file.name.endsWith(".jpg")) {
-                                            file.delete()
-                                        }
-                                    }
-
-                                    android.util.Log.d("FlareVPN", "Saved: ${outFile.length()} bytes")
-                                    true
-                                } catch (e: Exception) {
-                                    android.util.Log.e("FlareVPN", "OkHttp3 error downloading photo", e)
-                                    false
-                                }
-                            }
-
-                            if (downloaded) {
-                                settings.photoSeed = newSeed
-                                settingsViewModel.composePhotoSeed = newSeed
-                                android.util.Log.d("FlareVPN", "Seed updated: $newSeed")
-                                AppNotificationManager.showNotification(
-                                    NotificationType.SUCCESS,
-                                    "Фон успешно обновлен",
-                                    3
-                                )
-                            } else {
-                                AppNotificationManager.showNotification(
-                                    NotificationType.ERROR,
-                                    "Ошибка загрузки фото. Проверьте интернет.",
-                                    3
-                                )
-                            }
-                        } catch (e: Exception) {
-                            android.util.Log.e("FlareVPN", "Download failed", e)
-                            AppNotificationManager.showNotification(
-                                NotificationType.ERROR,
-                                "Неизвестная ошибка",
-                                3
-                            )
-                        } finally {
-                            settingsViewModel.composeIsDownloadingPhoto = false
-                        }
-                    }
+                onSelectPhoto = {
+                    photoPickerLauncher.launch(
+                        PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)
+                    )
+                },
+                photoBlurEnabled = settingsViewModel.composePhotoBlurEnabled,
+                onPhotoBlurToggle = {
+                    settings.photoBlurEnabled = it
+                    settingsViewModel.composePhotoBlurEnabled = it
+                },
+                photoBlurIntensity = settingsViewModel.composePhotoBlurIntensity,
+                onPhotoBlurIntensityChange = {
+                    val clamped = it.coerceIn(1, 100)
+                    settings.photoBlurIntensity = clamped
+                    settingsViewModel.composePhotoBlurIntensity = clamped
                 },
                 fontFamily = settingsViewModel.composeFontFamily,
                 onFontSelect = onFontSelect,

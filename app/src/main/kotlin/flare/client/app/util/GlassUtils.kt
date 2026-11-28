@@ -91,6 +91,7 @@ object GlassUtils {
                     COLOR_DEFAULT
                 }
             }
+            "custom" -> settings.customAccentColor
             "green"  -> COLOR_GREEN
             "purple" -> COLOR_PURPLE
             "red"    -> COLOR_RED

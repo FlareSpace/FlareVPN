@@ -163,7 +163,8 @@ object V2RayConfigConverter {
                                 if (gs == "category-ru" || gs == "ru") {
                                     requiredRuleSets.add("geosite-ru")
                                     routingRulesObjects.add(JSONObject().apply {
-                                        put("rule_set", "geosite-ru"); put("outbound", actualOutTag)
+                                        put("rule_set", "geosite-ru")
+                                        setRuleOutbound(this, actualOutTag)
                                     })
                                     if (actualOutTag == "direct" || actualOutTag == "block") directRuleSets.add("geosite-ru")
                                 }
@@ -212,7 +213,8 @@ object V2RayConfigConverter {
                                 if (gi == "ru") {
                                     requiredRuleSets.add("geoip-ru")
                                     routingRulesObjects.add(JSONObject().apply {
-                                        put("rule_set", "geoip-ru"); put("outbound", actualOutTag)
+                                        put("rule_set", "geoip-ru")
+                                        setRuleOutbound(this, actualOutTag)
                                     })
                                 }
                             }
@@ -262,7 +264,7 @@ object V2RayConfigConverter {
                 }
 
                 if (hasContent) {
-                    sbRule.put("outbound", actualOutTag)
+                    setRuleOutbound(sbRule, actualOutTag)
                     routingRulesObjects.add(sbRule)
                 }
             }
@@ -468,6 +470,15 @@ object V2RayConfigConverter {
         sb.put("route", sbRoute)
 
         return sb.toString(2).replace("\\/", "/")
+    }
+
+    private fun setRuleOutbound(rule: JSONObject, outboundTag: String) {
+        if (outboundTag == "dns" || outboundTag == "dns-out") {
+            rule.remove("outbound")
+            rule.put("action", "hijack-dns")
+        } else {
+            rule.put("outbound", outboundTag)
+        }
     }
 
     fun convertOutboundsPublic(xrayOutbounds: JSONArray): JSONArray = OutboundConverter.convertOutboundsPublic(xrayOutbounds)

@@ -160,6 +160,20 @@ object SingBoxFixer {
                         ob.put("packet_encoding", "xudp")
                     }
                 }
+                val utls = ob.optJSONObject("tls")?.optJSONObject("utls")
+                if (utls != null) {
+                    val rawFingerprint = utls.optString("fingerprint", "")
+                    if (rawFingerprint.isNotEmpty()) {
+                        val normalizedFingerprint = UtlsFingerprint.normalize(rawFingerprint)
+                        if (normalizedFingerprint != rawFingerprint) {
+                            utls.put("fingerprint", normalizedFingerprint)
+                            Log.d(
+                                "SingBoxFixer",
+                                "Normalized uTLS fingerprint '$rawFingerprint' -> '$normalizedFingerprint' for outbound '${ob.optString("tag")}'"
+                            )
+                        }
+                    }
+                }
                 val server = ob.optString("server", "")
                 if (server.isNotEmpty() && !server[0].isDigit() && !dnsRulesStr.contains(server)) {
                     proxyDomainsSet.add(server)
@@ -228,10 +242,11 @@ object SingBoxFixer {
         
         for (i in 0 until regularRules.length()) newRules.put(regularRules.opt(i))
 
-        route.put("rules", newRules)
+        val sanitizedRules = sanitizeOutboundReferences(obj, route, newRules)
+        route.put("rules", sanitizedRules)
 
-        for (i in 0 until newRules.length()) {
-            val rule = newRules.optJSONObject(i) ?: continue
+        for (i in 0 until sanitizedRules.length()) {
+            val rule = sanitizedRules.optJSONObject(i) ?: continue
             if (rule.has("geosite")) {
                 val gs = rule.optJSONArray("geosite")
                 if (gs != null) {
@@ -291,6 +306,66 @@ object SingBoxFixer {
 
 
         return obj.toString(2).replace("\\/", "/")
+    }
+
+    private fun sanitizeOutboundReferences(
+        obj: JSONObject,
+        route: JSONObject,
+        rules: JSONArray
+    ): JSONArray {
+        val outbounds = obj.optJSONArray("outbounds") ?: return rules
+        val knownTags = mutableSetOf<String>()
+        val outboundTypes = mutableMapOf<String, String>()
+        for (i in 0 until outbounds.length()) {
+            val tag = outbounds.optJSONObject(i)?.optString("tag", "") ?: ""
+            if (tag.isEmpty()) continue
+            knownTags.add(tag)
+            outboundTypes[tag] = outbounds.optJSONObject(i)?.optString("type", "") ?: ""
+        }
+        obj.optJSONArray("endpoints")?.let { endpoints ->
+            for (i in 0 until endpoints.length()) {
+                endpoints.optJSONObject(i)?.optString("tag", "")
+                    ?.takeIf { it.isNotEmpty() }
+                    ?.let { knownTags.add(it) }
+            }
+        }
+
+        val sanitized = JSONArray()
+        for (i in 0 until rules.length()) {
+            val rule = rules.optJSONObject(i) ?: continue
+            val outbound = rule.optString("outbound", "")
+            if (outbound.isEmpty()) {
+                sanitized.put(rule)
+                continue
+            }
+            val pointsToDnsOutbound = outbound == "dns-out" ||
+                (outbound == "dns" && (outbound !in knownTags || outboundTypes[outbound] == "dns"))
+            if (pointsToDnsOutbound) {
+                rule.remove("outbound")
+                val action = rule.optString("action", "")
+                if (action.isEmpty() || action == "route") {
+                    rule.put("action", "hijack-dns")
+                }
+                sanitized.put(rule)
+                Log.d("SingBoxFixer", "Converted rule outbound '$outbound' to action hijack-dns")
+                continue
+            }
+            if (outbound !in knownTags) {
+                Log.w("SingBoxFixer", "Dropping rule with unknown outbound '$outbound'")
+                continue
+            }
+            sanitized.put(rule)
+        }
+
+        val finalTag = route.optString("final", "")
+        if (finalTag.isNotEmpty() && finalTag !in knownTags) {
+            val fallback = OutboundConverter.findPrimaryProxyTag(outbounds)
+            val newFinal = if (fallback in knownTags) fallback else "direct"
+            route.put("final", newFinal)
+            Log.w("SingBoxFixer", "Replaced unknown final outbound '$finalTag' with '$newFinal'")
+        }
+
+        return sanitized
     }
 
     private fun sanitizeProtocolFields(rules: JSONArray) {

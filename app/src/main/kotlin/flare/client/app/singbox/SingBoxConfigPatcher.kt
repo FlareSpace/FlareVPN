@@ -3,6 +3,7 @@ package flare.client.app.singbox
 import android.content.Context
 import android.util.Log
 import flare.client.app.data.SettingsManager
+import flare.client.app.data.parser.UtlsFingerprint
 import flare.client.app.data.parser.V2RayConfigConverter
 import org.json.JSONArray
 import org.json.JSONObject
@@ -339,6 +340,8 @@ object SingBoxConfigPatcher {
                 }
             }
 
+            sanitizeUtlsFingerprints(obj)
+
             val primaryDnsUrl = resolveDnsUrl(settings.remoteDnsMode, settings.remoteDnsType, settings.remoteDnsUrl)
             val isParallelDns = settings.isParallelDnsEnabled
             val secondaryDnsUrl = if (isParallelDns) {
@@ -668,6 +671,8 @@ object SingBoxConfigPatcher {
                 }
             }
 
+            sanitizeRouteOutboundReferences(obj)
+
             obj.toString().replace("\\/", "/")
         } catch (e: Exception) {
             Log.e(TAG, "injectAdvancedSettings failed: ${e.message}", e)
@@ -697,6 +702,82 @@ object SingBoxConfigPatcher {
             } else {
                 seenTags.add(tag)
             }
+        }
+    }
+
+    private fun sanitizeUtlsFingerprints(obj: JSONObject) {
+        val outbounds = obj.optJSONArray("outbounds") ?: return
+        for (i in 0 until outbounds.length()) {
+            val outbound = outbounds.optJSONObject(i) ?: continue
+            val utls = outbound.optJSONObject("tls")?.optJSONObject("utls") ?: continue
+            val rawFingerprint = utls.optString("fingerprint", "")
+            if (rawFingerprint.isEmpty()) continue
+            val normalized = UtlsFingerprint.normalize(rawFingerprint)
+            if (normalized != rawFingerprint) {
+                utls.put("fingerprint", normalized)
+                Log.i(
+                    TAG,
+                    "Sanitizer: normalized uTLS fingerprint '$rawFingerprint' -> '$normalized' for '${outbound.optString("tag")}'"
+                )
+            }
+        }
+    }
+
+    private fun sanitizeRouteOutboundReferences(obj: JSONObject) {
+        val outbounds = obj.optJSONArray("outbounds") ?: return
+        val knownTags = mutableSetOf<String>()
+        val outboundTypes = mutableMapOf<String, String>()
+        for (i in 0 until outbounds.length()) {
+            val outbound = outbounds.optJSONObject(i) ?: continue
+            val tag = outbound.optString("tag", "")
+            if (tag.isEmpty()) continue
+            knownTags.add(tag)
+            outboundTypes[tag] = outbound.optString("type", "")
+        }
+        obj.optJSONArray("endpoints")?.let { endpoints ->
+            for (i in 0 until endpoints.length()) {
+                endpoints.optJSONObject(i)?.optString("tag", "")
+                    ?.takeIf { it.isNotEmpty() }
+                    ?.let { knownTags.add(it) }
+            }
+        }
+
+        val route = obj.optJSONObject("route") ?: return
+        val rules = route.optJSONArray("rules") ?: return
+        val sanitized = JSONArray()
+        for (i in 0 until rules.length()) {
+            val rule = rules.optJSONObject(i) ?: continue
+            val outbound = rule.optString("outbound", "")
+            if (outbound.isEmpty()) {
+                sanitized.put(rule)
+                continue
+            }
+            val pointsToDnsOutbound = outbound == "dns-out" ||
+                (outbound == "dns" && (outbound !in knownTags || outboundTypes[outbound] == "dns"))
+            if (pointsToDnsOutbound) {
+                rule.remove("outbound")
+                val action = rule.optString("action", "")
+                if (action.isEmpty() || action == "route") {
+                    rule.put("action", "hijack-dns")
+                }
+                sanitized.put(rule)
+                Log.i(TAG, "Sanitizer: converted rule outbound '$outbound' to action hijack-dns")
+                continue
+            }
+            if (outbound !in knownTags) {
+                Log.w(TAG, "Sanitizer: dropping rule with unknown outbound '$outbound'")
+                continue
+            }
+            sanitized.put(rule)
+        }
+        route.put("rules", sanitized)
+
+        val finalTag = route.optString("final", "")
+        if (finalTag.isNotEmpty() && finalTag !in knownTags) {
+            val fallback = SingBoxConfigChainer.findPrimaryProxyTag(outbounds)
+            val newFinal = if (fallback in knownTags) fallback else "direct"
+            route.put("final", newFinal)
+            Log.w(TAG, "Sanitizer: replaced unknown final outbound '$finalTag' with '$newFinal'")
         }
     }
 

@@ -511,7 +511,7 @@ object ProtocolConverters {
 
                 val type = sbOb.optString("type")
                 if (type != "hysteria" && type != "hysteria2") {
-                    val fp = s.optString("fingerprint", "chrome")
+                    val fp = UtlsFingerprint.normalize(s.optString("fingerprint", "chrome"))
                     val utlsObj =
                         JSONObject().apply {
                             put("enabled", true)
