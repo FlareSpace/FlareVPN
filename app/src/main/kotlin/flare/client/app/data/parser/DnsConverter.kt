@@ -5,12 +5,15 @@ import org.json.JSONObject
 
 object DnsConverter {
 
+    const val DIRECT_DNS_TAG = "dns-direct"
+    const val REMOTE_DNS_TAG = "dns-remote"
+    const val SECONDARY_DNS_TAG = "dns-remote-secondary"
+
     fun fixDnsRemoteDetour(obj: JSONObject) {
         val dns = obj.optJSONObject("dns") ?: return
         val servers = dns.optJSONArray("servers") ?: return
         val outbounds = obj.optJSONArray("outbounds") ?: return
 
-        
         val hasProxyOutbound = (0 until outbounds.length()).any {
             outbounds.optJSONObject(it)?.optString("tag") == "proxy"
         }
@@ -28,6 +31,180 @@ object DnsConverter {
         }
     }
 
+    fun findDirectDnsTag(obj: JSONObject): String? {
+        val servers = obj.optJSONObject("dns")?.optJSONArray("servers") ?: return null
+        var fallback: String? = null
+        for (i in 0 until servers.length()) {
+            val server = servers.optJSONObject(i) ?: continue
+            val tag = server.optString("tag", "")
+            if (tag.isEmpty()) continue
+            if (tag == DIRECT_DNS_TAG) return tag
+            if (server.optString("type") == "local") return tag
+            val address = server.optString("address", "")
+            if (address.startsWith("local://", ignoreCase = true)) return tag
+            val detour = server.optString("detour", "")
+            if (detour.isEmpty() || detour == "direct") {
+                val host = server.optString("server", "")
+                if (host.isNotEmpty() && isIpAddress(host)) {
+                    fallback = tag
+                }
+            }
+        }
+        return fallback
+    }
+
+    fun ensureDirectDnsTag(obj: JSONObject): String {
+        findDirectDnsTag(obj)?.let { return it }
+        val dns = obj.optJSONObject("dns") ?: JSONObject().also { obj.put("dns", it) }
+        val servers = dns.optJSONArray("servers") ?: org.json.JSONArray().also { dns.put("servers", it) }
+        servers.put(
+            JSONObject().apply {
+                put("type", "udp")
+                put("tag", DIRECT_DNS_TAG)
+                put("server", "8.8.8.8")
+            }
+        )
+        Log.d("DnsConverter", "Added $DIRECT_DNS_TAG server")
+        return DIRECT_DNS_TAG
+    }
+
+    fun findRemoteDnsTag(obj: JSONObject, proxyTag: String?): String? {
+        val servers = obj.optJSONObject("dns")?.optJSONArray("servers") ?: return null
+        var fallback: String? = null
+        for (i in 0 until servers.length()) {
+            val server = servers.optJSONObject(i) ?: continue
+            val tag = server.optString("tag", "")
+            if (tag.isEmpty()) continue
+            if (tag == REMOTE_DNS_TAG) return tag
+            val detour = server.optString("detour", "")
+            if (proxyTag != null && detour == proxyTag) return tag
+            if (detour.isNotEmpty() && detour != "direct" && tag != DIRECT_DNS_TAG) {
+                fallback = tag
+            }
+        }
+        return fallback
+    }
+
+    fun findSecondaryDnsTag(obj: JSONObject, remoteTag: String?, proxyTag: String?): String? {
+        val servers = obj.optJSONObject("dns")?.optJSONArray("servers") ?: return null
+        var fallback: String? = null
+        for (i in 0 until servers.length()) {
+            val server = servers.optJSONObject(i) ?: continue
+            val tag = server.optString("tag", "")
+            if (tag.isEmpty() || tag == remoteTag) continue
+            if (tag == SECONDARY_DNS_TAG) return tag
+            val detour = server.optString("detour", "")
+            if (proxyTag != null && detour == proxyTag) fallback = tag
+        }
+        return fallback
+    }
+
+    fun ensureRemoteDnsTag(obj: JSONObject, proxyTag: String?): String {
+        findRemoteDnsTag(obj, proxyTag)?.let { return it }
+        val dns = obj.optJSONObject("dns") ?: JSONObject().also { obj.put("dns", it) }
+        val servers = dns.optJSONArray("servers") ?: org.json.JSONArray().also { dns.put("servers", it) }
+        servers.put(
+            JSONObject().apply {
+                put("tag", REMOTE_DNS_TAG)
+                put("type", "udp")
+                put("server", "1.1.1.1")
+                if (proxyTag != null) put("detour", proxyTag)
+            }
+        )
+        return REMOTE_DNS_TAG
+    }
+
+    fun ensureSecondaryDnsTag(obj: JSONObject, proxyTag: String?): String {
+        findSecondaryDnsTag(obj, findRemoteDnsTag(obj, proxyTag), proxyTag)?.let { return it }
+        val dns = obj.optJSONObject("dns") ?: JSONObject().also { obj.put("dns", it) }
+        val servers = dns.optJSONArray("servers") ?: org.json.JSONArray().also { dns.put("servers", it) }
+        servers.put(
+            JSONObject().apply {
+                put("tag", SECONDARY_DNS_TAG)
+                put("type", "udp")
+                put("server", "8.8.8.8")
+                if (proxyTag != null) put("detour", proxyTag)
+            }
+        )
+        return SECONDARY_DNS_TAG
+    }
+
+    fun sanitizeDnsServerReferences(obj: JSONObject) {
+        val dns = obj.optJSONObject("dns") ?: return
+        val servers = dns.optJSONArray("servers") ?: return
+        val serverTags = mutableSetOf<String>()
+        for (i in 0 until servers.length()) {
+            servers.optJSONObject(i)?.optString("tag", "")
+                ?.takeIf { it.isNotEmpty() }
+                ?.let { serverTags.add(it) }
+        }
+        val directTag = findDirectDnsTag(obj)
+            ?: serverTags.firstOrNull { it == DIRECT_DNS_TAG }
+
+        for (i in 0 until servers.length()) {
+            val server = servers.optJSONObject(i) ?: continue
+            val resolver = server.optString("domain_resolver", "")
+            if (resolver.isEmpty() || resolver in serverTags) continue
+            val tag = server.optString("tag")
+            if (directTag != null && directTag != tag) {
+                server.put("domain_resolver", directTag)
+            } else {
+                server.remove("domain_resolver")
+            }
+            Log.w("DnsConverter", "Replaced unknown DNS domain_resolver '$resolver' with '$directTag'")
+        }
+
+        obj.optJSONArray("outbounds")?.let { outbounds ->
+            for (i in 0 until outbounds.length()) {
+                val outbound = outbounds.optJSONObject(i) ?: continue
+                val resolver = outbound.optString("domain_resolver", "")
+                if (resolver.isEmpty() || resolver in serverTags) continue
+                if (directTag != null) {
+                    outbound.put("domain_resolver", directTag)
+                } else {
+                    outbound.remove("domain_resolver")
+                }
+                Log.w("DnsConverter", "Replaced unknown outbound domain_resolver '$resolver' with '$directTag'")
+            }
+        }
+
+        obj.optJSONObject("route")?.let { route ->
+            val resolver = route.optString("default_domain_resolver", "")
+            if (resolver.isNotEmpty() && resolver !in serverTags) {
+                if (directTag != null) {
+                    route.put("default_domain_resolver", directTag)
+                } else {
+                    route.remove("default_domain_resolver")
+                }
+                Log.w("DnsConverter", "Replaced unknown default_domain_resolver '$resolver' with '$directTag'")
+            }
+        }
+
+        val finalTag = dns.optString("final", "")
+        if (finalTag.isNotEmpty() && finalTag !in serverTags) {
+            val fallback = findRemoteDnsTag(obj, null) ?: directTag ?: serverTags.firstOrNull()
+            if (fallback != null) {
+                dns.put("final", fallback)
+                Log.w("DnsConverter", "Replaced unknown DNS final '$finalTag' with '$fallback'")
+            } else {
+                dns.remove("final")
+            }
+        }
+        val rules = dns.optJSONArray("rules") ?: return
+        for (i in 0 until rules.length()) {
+            val rule = rules.optJSONObject(i) ?: continue
+            val server = rule.optString("server", "")
+            if (server.isEmpty() || server !in serverTags) {
+                if (server.isNotEmpty()) {
+                    val fallback = directTag ?: serverTags.firstOrNull()
+                    if (fallback != null) rule.put("server", fallback)
+                    else rule.remove("server")
+                    Log.w("DnsConverter", "Replaced unknown DNS rule server '$server' with '$fallback'")
+                }
+            }
+        }
+    }
+
     fun parseDnsAddress(address: String): JSONObject {
         val result = JSONObject()
         val cleanAddr = address.trim()
@@ -38,44 +215,20 @@ object DnsConverter {
                 val slashIdx = url.indexOf('/')
                 val hostPort = if (slashIdx != -1) url.substring(0, slashIdx) else url
                 val path = if (slashIdx != -1) url.substring(slashIdx) else "/dns-query"
-                
-                val colonIdx = hostPort.lastIndexOf(':')
-                val ipv6Bracket = hostPort.startsWith("[") && hostPort.contains("]")
-                val host = if (ipv6Bracket) {
-                    val endBracket = hostPort.indexOf(']')
-                    hostPort.substring(1, endBracket)
-                } else if (colonIdx != -1 && hostPort.indexOf(':', colonIdx + 1) == -1) {
-                    hostPort.substring(0, colonIdx)
-                } else {
-                    hostPort
-                }
-                val port = if (ipv6Bracket) {
-                    val endBracket = hostPort.indexOf(']')
-                    val after = hostPort.substring(endBracket + 1)
-                    if (after.startsWith(":")) after.substring(1).toIntOrNull() else null
-                } else if (colonIdx != -1 && hostPort.indexOf(':', colonIdx + 1) == -1) {
-                    hostPort.substring(colonIdx + 1).toIntOrNull()
-                } else {
-                    null
-                }
-                result.put("server", host)
-                if (port != null) result.put("server_port", port)
+                parseHostPort(hostPort, result)
                 result.put("path", path)
             }
             cleanAddr.startsWith("tls://", ignoreCase = true) -> {
                 result.put("type", "tls")
-                val url = cleanAddr.substring(6)
-                parseHostPort(url, result)
+                parseHostPort(cleanAddr.substring(6), result)
             }
             cleanAddr.startsWith("tcp://", ignoreCase = true) -> {
                 result.put("type", "tcp")
-                val url = cleanAddr.substring(6)
-                parseHostPort(url, result)
+                parseHostPort(cleanAddr.substring(6), result)
             }
             cleanAddr.startsWith("quic://", ignoreCase = true) -> {
                 result.put("type", "quic")
-                val url = cleanAddr.substring(7)
-                parseHostPort(url, result)
+                parseHostPort(cleanAddr.substring(7), result)
             }
             cleanAddr.startsWith("h3://", ignoreCase = true) -> {
                 result.put("type", "h3")
@@ -89,7 +242,8 @@ object DnsConverter {
             cleanAddr.startsWith("rcode://", ignoreCase = true) -> {
                 result.put("address", cleanAddr)
             }
-            cleanAddr.equals("local", ignoreCase = true) -> {
+            cleanAddr.equals("local", ignoreCase = true) ||
+                cleanAddr.equals("localhost", ignoreCase = true) -> {
                 result.put("type", "local")
             }
             else -> {
@@ -101,34 +255,54 @@ object DnsConverter {
     }
 
     private fun parseHostPort(hostPort: String, result: JSONObject) {
-        val colonIdx = hostPort.lastIndexOf(':')
-        val ipv6Bracket = hostPort.startsWith("[") && hostPort.contains("]")
-        val host = if (ipv6Bracket) {
+        var host = hostPort
+        var port: Int? = null
+        if (hostPort.startsWith("[")) {
             val endBracket = hostPort.indexOf(']')
-            hostPort.substring(1, endBracket)
-        } else if (colonIdx != -1 && hostPort.indexOf(':', colonIdx + 1) == -1) {
-            hostPort.substring(0, colonIdx)
-        } else {
-            hostPort
+            if (endBracket > 0) {
+                host = hostPort.substring(1, endBracket)
+                val after = hostPort.substring(endBracket + 1)
+                if (after.startsWith(":")) port = after.substring(1).toIntOrNull()
+            }
+        } else if (hostPort.count { it == ':' } == 1) {
+            val colonIdx = hostPort.lastIndexOf(':')
+            val candidatePort = hostPort.substring(colonIdx + 1).toIntOrNull()
+            if (candidatePort != null) {
+                host = hostPort.substring(0, colonIdx)
+                port = candidatePort
+            }
         }
-        val port = if (ipv6Bracket) {
-            val endBracket = hostPort.indexOf(']')
-            val after = hostPort.substring(endBracket + 1)
-            if (after.startsWith(":")) after.substring(1).toIntOrNull() else null
-        } else if (colonIdx != -1 && colonIdx > hostPort.indexOf('[')) {
-            hostPort.substring(colonIdx + 1).toIntOrNull()
-        } else {
-            null
-        }
-        result.put("server", host)
+        if (host.isNotEmpty()) result.put("server", host)
         if (port != null) result.put("server_port", port)
     }
 
     private fun isIpAddress(host: String): Boolean {
         if (host.isEmpty()) return false
-        if (host.contains(":")) return true
+        if (host.count { it == ':' } >= 2) return true
         val parts = host.split(".")
-        return parts.size == 4 && parts.all { it.toIntOrNull() != null }
+        return parts.size == 4 && parts.all { it.toIntOrNull()?.let { value -> value in 0..255 } == true }
+    }
+
+    fun computeRouteDomainResolver(obj: JSONObject): String? {
+        val servers = obj.optJSONObject("dns")?.optJSONArray("servers")
+        val dnsNeedsResolver = if (servers == null) false else {
+            (0 until servers.length()).any { i ->
+                val server = servers.optJSONObject(i) ?: return@any false
+                val host = server.optString("server", "")
+                val type = server.optString("type", "")
+                host.isNotEmpty() && !isIpAddress(host) &&
+                    (type == "https" || type == "tls" || type == "quic" || type == "h3" || type == "tcp")
+            }
+        }
+        val outbounds = obj.optJSONArray("outbounds")
+        val outboundNeedsResolver = if (outbounds == null) false else {
+            (0 until outbounds.length()).any { i ->
+                val server = outbounds.optJSONObject(i)?.optString("server", "") ?: return@any false
+                server.isNotEmpty() && !isIpAddress(server)
+            }
+        }
+        if (!dnsNeedsResolver && !outboundNeedsResolver) return null
+        return ensureDirectDnsTag(obj)
     }
 
     fun migrateDnsServerObject(serverObj: JSONObject): JSONObject {
@@ -155,13 +329,10 @@ object DnsConverter {
         }
         if (serverObj.has("type") && serverObj.has("server")) {
             serverObj.remove("address")
-            return serverObj
+            return normalizeLocalDns(serverObj)
         }
         if (address.isEmpty()) {
-            if (serverObj.has("type")) {
-                return serverObj
-            }
-            return serverObj
+            return normalizeLocalDns(serverObj)
         }
         val parsed = parseDnsAddress(address)
         val keys = parsed.keys()
@@ -172,17 +343,22 @@ object DnsConverter {
             }
         }
         serverObj.remove("address")
-        
+
         val parsedServer = serverObj.optString("server", "")
         if (parsedServer.equals("localhost", ignoreCase = true)) {
             serverObj.put("server", "127.0.0.1")
-        } else if (parsedServer.isNotEmpty() && !isIpAddress(parsedServer) && !serverObj.has("domain_resolver")) {
-            val tag = serverObj.optString("tag", "")
-            if (tag != "dns-direct") {
-                serverObj.put("domain_resolver", "dns-direct")
-            }
         }
-        
+        return normalizeLocalDns(serverObj)
+    }
+
+    private fun normalizeLocalDns(serverObj: JSONObject): JSONObject {
+        if (serverObj.optString("type") == "local") {
+            serverObj.remove("server")
+            serverObj.remove("server_port")
+            serverObj.remove("detour")
+            serverObj.remove("domain_resolver")
+            serverObj.remove("path")
+        }
         return serverObj
     }
 

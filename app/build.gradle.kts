@@ -21,8 +21,8 @@ android {
         applicationId = "flare.client.app"
         minSdk = 26
         targetSdk = 36
-        versionCode = 39
-        versionName = "1.3.13"
+        versionCode = 40
+        versionName = "1.3.14"
 
         ndk {
             abiFilters.addAll(listOf("armeabi-v7a", "arm64-v8a"))
@@ -135,6 +135,7 @@ dependencies {
     implementation(libs.haze)
     implementation(libs.haze.blur)
     implementation(libs.haze.materials)
+    implementation(libs.haze.glass)
     implementation(libs.navigation.compose)
     implementation("io.coil-kt.coil3:coil-compose:3.5.0")
     implementation("io.coil-kt.coil3:coil-network-okhttp:3.5.0")

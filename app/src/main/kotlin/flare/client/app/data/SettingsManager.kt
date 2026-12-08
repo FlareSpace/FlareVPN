@@ -388,6 +388,18 @@ class SettingsManager(private val context: Context) {
     var coreLogLevel: String
         get() = prefs.getString("core_log_level", "warn") ?: "warn"
         set(value) = prefs.edit().putString("core_log_level", value).apply()
+    var routingMode: String
+        get() = prefs.getString("routing_mode", "rules") ?: "rules"
+        set(value) = prefs.edit().putString("routing_mode", value).apply()
+
+    var customRoutingConfig: String
+        get() = prefs.getString("custom_routing_config", "") ?: ""
+        set(value) = prefs.edit().putString("custom_routing_config", value).apply()
+
+    var isRoutingLanBypassEnabled: Boolean
+        get() = prefs.getBoolean("routing_lan_bypass_enabled", false)
+        set(value) = prefs.edit().putBoolean("routing_lan_bypass_enabled", value).apply()
+
     var isRoutingMainEnabled: Boolean
         get() = prefs.getBoolean("routing_main_enabled", false)
         set(value) = prefs.edit().putBoolean("routing_main_enabled", value).apply()

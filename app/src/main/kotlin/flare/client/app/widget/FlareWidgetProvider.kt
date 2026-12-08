@@ -8,6 +8,7 @@ import android.content.Context
 import android.content.Intent
 import android.graphics.Color
 import android.net.VpnService
+import android.os.Build
 import android.util.Log
 import android.widget.RemoteViews
 import flare.client.app.R
@@ -161,6 +162,18 @@ class FlareWidgetProvider : AppWidgetProvider() {
         }
     }
 
+    private fun startVpnService(context: Context, intent: Intent, foreground: Boolean) {
+        try {
+            if (foreground && Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+                context.startForegroundService(intent)
+            } else {
+                context.startService(intent)
+            }
+        } catch (e: Exception) {
+            Log.e(TAG, "Failed to start FlareVpnService: ${e.message}", e)
+        }
+    }
+
     private fun handleVpnToggle(context: Context) {
         val isRunning = SingBoxManager.isRunning
         val appContext = context.applicationContext
@@ -168,7 +181,7 @@ class FlareWidgetProvider : AppWidgetProvider() {
             val stopIntent = Intent(appContext, FlareVpnService::class.java).apply {
                 action = FlareVpnService.ACTION_STOP
             }
-            appContext.startService(stopIntent)
+            startVpnService(appContext, stopIntent, foreground = false)
         } else {
             val vpnIntent = VpnService.prepare(appContext)
             if (vpnIntent != null) {
@@ -214,7 +227,7 @@ class FlareWidgetProvider : AppWidgetProvider() {
                         putExtra(FlareVpnService.EXTRA_CONFIG, configWithSettings)
                         putExtra(FlareVpnService.EXTRA_PROFILE_NAME, profile.name)
                     }
-                    appContext.startService(startIntent)
+                    startVpnService(appContext, startIntent, foreground = true)
                 } else {
                     
                     val ids = appWidgetManager.getAppWidgetIds(thisWidget)

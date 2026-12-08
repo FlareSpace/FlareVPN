@@ -17,7 +17,6 @@ import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
@@ -97,7 +96,7 @@ fun FlareSideNav(
         ), label = "navTransX"
     )
 
-    BoxWithConstraints(
+    Box(
         modifier = modifier
             .width(100.dp)
             .fillMaxHeight()
@@ -214,9 +213,11 @@ private fun VerticalLiquidPillCanvas(
     var containerWidthPx  by remember { mutableStateOf(0f) }
     var containerHeightPx by remember { mutableStateOf(0f) }
 
-    val pillWidth by derivedStateOf {
-        if (containerWidthPx > 0f) containerWidthPx - 10f * dp
-        else 54f * dp
+    val pillWidth by remember(dp) {
+        derivedStateOf {
+            if (containerWidthPx > 0f) containerWidthPx - 10f * dp
+            else 54f * dp
+        }
     }
 
     val topFrac = remember { Animatable(selectedIndex / 3f) }

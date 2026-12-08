@@ -189,8 +189,8 @@ class AppMonitorService : Service() {
         
         try {
             startService(intent)
-        } catch (e: IllegalStateException) {
-            Log.e(TAG, "startService failed (background restriction): ${e.message}")
+        } catch (e: Exception) {
+            Log.e(TAG, "startService failed (background restriction): ${e.message}", e)
             return false
         }
 
@@ -238,7 +238,11 @@ class AppMonitorService : Service() {
         val intent = Intent(this, FlareVpnService::class.java).apply {
             action = FlareVpnService.ACTION_STOP
         }
-        startService(intent)
+        try {
+            startService(intent)
+        } catch (e: Exception) {
+            Log.e(TAG, "stopVpn: startService failed: ${e.message}", e)
+        }
     }
 
     private fun getForegroundApp(): String? {

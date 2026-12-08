@@ -174,11 +174,14 @@ object SingBoxConfigChainer {
             if (renamedMap.containsKey(tag)) {
                 ob.put("tag", renamedMap[tag])
             }
-            
-            if (detourTag != null && !nonPhysicalTypes.contains(type)) {
-                ob.put("detour", detourTag)
-            } else {
-                ob.remove("detour")
+
+            val internalDetour = ob.optString("detour", "")
+            when {
+                internalDetour.isNotEmpty() && renamedMap.containsKey(internalDetour) ->
+                    ob.put("detour", renamedMap[internalDetour])
+                detourTag != null && !nonPhysicalTypes.contains(type) ->
+                    ob.put("detour", detourTag)
+                else -> ob.remove("detour")
             }
             
             val subOutbounds = ob.optJSONArray("outbounds")

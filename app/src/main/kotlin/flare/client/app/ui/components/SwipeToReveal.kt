@@ -61,7 +61,7 @@ fun SwipeToReveal(
         DisplayItem.CornerType.NONE -> androidx.compose.ui.graphics.RectangleShape
     }
 
-    BoxWithConstraints(
+    Box(
         modifier = modifier
             .fillMaxWidth()
             .clip(shape)

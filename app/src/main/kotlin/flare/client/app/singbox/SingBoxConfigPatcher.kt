@@ -3,14 +3,32 @@ package flare.client.app.singbox
 import android.content.Context
 import android.util.Log
 import flare.client.app.data.SettingsManager
+import flare.client.app.data.parser.DnsConverter
+import flare.client.app.data.parser.LegacyRuleSetConverter
 import flare.client.app.data.parser.UtlsFingerprint
 import flare.client.app.data.parser.V2RayConfigConverter
+import flare.client.app.data.routing.CustomRoutingStore
+import flare.client.app.data.routing.OUTBOUND_BLOCK
+import flare.client.app.data.routing.OUTBOUND_PROXY
+import okhttp3.OkHttpClient
+import okhttp3.Request
 import org.json.JSONArray
 import org.json.JSONObject
+import java.io.File
+import java.util.concurrent.TimeUnit
 
 object SingBoxConfigPatcher {
 
     private const val TAG = "SingBoxConfigPatcher"
+
+    private val ruleSetMagic = byteArrayOf('S'.code.toByte(), 'R'.code.toByte(), 'S'.code.toByte())
+
+    private val ruleSetHttpClient by lazy {
+        OkHttpClient.Builder()
+            .connectTimeout(15, TimeUnit.SECONDS)
+            .readTimeout(60, TimeUnit.SECONDS)
+            .build()
+    }
 
     fun patchConfig(
         configContent: String,
@@ -189,11 +207,16 @@ object SingBoxConfigPatcher {
 
                     val dns = obj.optJSONObject("dns")
                     if (dns != null) {
+                        val dnsDirectTag = DnsConverter.ensureDirectDnsTag(obj)
+                        val dnsRemoteTag = if (modeSites == "whitelist") {
+                            DnsConverter.findRemoteDnsTag(obj, proxyTag)
+                                ?: DnsConverter.ensureRemoteDnsTag(obj, proxyTag)
+                        } else null
                         val dnsRules = dns.optJSONArray("rules") ?: JSONArray().also { dns.put("rules", it) }
                         val domainsArray = JSONArray().also { sites.forEach(it::put) }
                         val dnsRule = JSONObject().apply {
                             put("domain_suffix", domainsArray)
-                            put("server", if (modeSites == "whitelist") "dns-remote" else "dns-direct")
+                            put("server", dnsRemoteTag ?: dnsDirectTag)
                         }
                         
                         val newDnsRules = JSONArray()
@@ -214,7 +237,13 @@ object SingBoxConfigPatcher {
                 }
             }
  
-            if (settings.isRoutingMainEnabled) {
+            val routingByRules = settings.routingMode == "rules"
+
+            if (routingByRules) {
+                injectCustomRouting(obj, settings, context)
+            }
+
+            if (routingByRules && settings.isRoutingMainEnabled) {
                 val mode = settings.routingMainMode
                 val route = obj.optJSONObject("route")
                 if (route != null) {
@@ -231,7 +260,7 @@ object SingBoxConfigPatcher {
                 }
             }
 
-            if (settings.isRoutingGlobalEnabled) {
+            if (routingByRules && settings.isRoutingGlobalEnabled) {
                 val mode = settings.routingGlobalMode
                 val route = obj.optJSONObject("route")
                 if (route != null) {
@@ -247,7 +276,7 @@ object SingBoxConfigPatcher {
                 }
             }
 
-            if (settings.isRoutingMediaEnabled) {
+            if (routingByRules && settings.isRoutingMediaEnabled) {
                 val mode = settings.routingMediaMode
                 val route = obj.optJSONObject("route")
                 if (route != null) {
@@ -266,7 +295,7 @@ object SingBoxConfigPatcher {
                 }
             }
 
-            if (settings.isRoutingSocialEnabled) {
+            if (routingByRules && settings.isRoutingSocialEnabled) {
                 val mode = settings.routingSocialMode
                 val route = obj.optJSONObject("route")
                 if (route != null) {
@@ -285,29 +314,103 @@ object SingBoxConfigPatcher {
                 }
             }
 
+            if (routingByRules && settings.isRoutingAdsEnabled) {
+                val mode = settings.routingAdsMode
+                val route = obj.optJSONObject("route")
+                if (route != null) {
+                    val rules = route.optJSONArray("rules") ?: JSONArray().also { route.put("rules", it) }
+                    val proxyTag = SingBoxConfigChainer.findPrimaryProxyTag(obj.optJSONArray("outbounds") ?: JSONArray())
+                    val targetOutbound = when (mode) {
+                        "proxy" -> proxyTag
+                        "block" -> "block"
+                        else -> "direct"
+                    }
+                    injectOrUpdateRuleSet(rules, route, "geosite-ads", targetOutbound, "geosite-ads.srs", context)
+                    Log.i(TAG, "injectAdvancedSettings: Ads routing, mode=$mode, target=$targetOutbound")
+                }
+            }
+
+            if (routingByRules && settings.isRoutingCnEnabled) {
+                val mode = settings.routingCnMode
+                val route = obj.optJSONObject("route")
+                if (route != null) {
+                    val rules = route.optJSONArray("rules") ?: JSONArray().also { route.put("rules", it) }
+                    val proxyTag = SingBoxConfigChainer.findPrimaryProxyTag(obj.optJSONArray("outbounds") ?: JSONArray())
+                    val targetOutbound = when (mode) {
+                        "proxy" -> proxyTag
+                        "block" -> "block"
+                        else -> "direct"
+                    }
+                    injectOrUpdateRuleSet(rules, route, "geoip-cn", targetOutbound, "geoip-cn.srs", context)
+                    injectOrUpdateRuleSet(rules, route, "geosite-cn", targetOutbound, "geosite-cn.srs", context)
+                    Log.i(TAG, "injectAdvancedSettings: CN routing, mode=$mode, target=$targetOutbound")
+                }
+            }
+
+            val modeRoute = obj.optJSONObject("route")
+            if (modeRoute != null) {
+                if (settings.isRoutingLanBypassEnabled) {
+                    val lanRules = modeRoute.optJSONArray("rules") ?: JSONArray().also { modeRoute.put("rules", it) }
+                    injectOrUpdatePrivateIpRule(lanRules, "direct")
+                    Log.i(TAG, "injectAdvancedSettings: LAN bypass enabled")
+                }
+
+                // Site split tunneling owns the final outbound, so the global mode must not override it
+                val splitSitesActive = settings.isSplitTunnelingEnabled && settings.splitTunnelingSites.isNotEmpty()
+                if (!splitSitesActive) {
+                    when (settings.routingMode) {
+                        "global" -> {
+                            val proxyTag = SingBoxConfigChainer.findPrimaryProxyTag(obj.optJSONArray("outbounds") ?: JSONArray())
+                            modeRoute.put("final", proxyTag)
+                            Log.i(TAG, "injectAdvancedSettings: routing mode global, final=$proxyTag")
+                        }
+                        "direct" -> {
+                            modeRoute.put("final", "direct")
+                            Log.i(TAG, "injectAdvancedSettings: routing mode direct")
+                        }
+                    }
+                }
+            }
+
             if (settings.isTlsSpoofEnabled) {
                 val domain = settings.tlsSpoofDomain.trim()
                 val method = settings.tlsSpoofMethod.trim()
-                if (domain.isNotEmpty()) {
+                if (domain.isEmpty()) {
+                    Log.w(TAG, "injectAdvancedSettings: TLS Spoof skipped, domain is empty")
+                } else if (!TlsSpoofSupport.isAvailable()) {
+                    Log.w(
+                        TAG,
+                        "injectAdvancedSettings: TLS Spoof skipped, root and CAP_NET_RAW are required"
+                    )
+                } else {
                     val route = obj.optJSONObject("route")
-                    if (route != null) {
-                        val rules = route.optJSONArray("rules") ?: JSONArray().also { route.put("rules", it) }
+                    val rules = route?.optJSONArray("rules")
+                    val sniffIndex = rules?.let { array ->
+                        (0 until array.length()).firstOrNull { index ->
+                            array.optJSONObject(index)?.optString("action") == "sniff"
+                        }
+                    }
+                    if (route == null || rules == null) {
+                        Log.w(TAG, "injectAdvancedSettings: TLS Spoof skipped, route rules are missing")
+                    } else if (sniffIndex == null) {
+                        Log.w(TAG, "injectAdvancedSettings: TLS Spoof skipped, sniff rule is missing")
+                    } else {
                         val spoofRule = JSONObject().apply {
                             put("action", "route-options")
                             put("tls_spoof", domain)
-                            if (method.isNotEmpty()) {
-                                put("tls_spoof_method", method)
-                            }
+                            if (method.isNotEmpty()) put("tls_spoof_method", method)
                             put("protocol", JSONArray().put("tls"))
                         }
-
                         val newRules = JSONArray()
-                        newRules.put(spoofRule)
                         for (i in 0 until rules.length()) {
                             newRules.put(rules.opt(i))
+                            if (i == sniffIndex) newRules.put(spoofRule)
                         }
                         route.put("rules", newRules)
-                        Log.i(TAG, "injectAdvancedSettings: TLS Spoof rule injected: domain=$domain, method=$method")
+                        Log.i(
+                            TAG,
+                            "injectAdvancedSettings: TLS Spoof injected after sniff, domain=$domain"
+                        )
                     }
                 }
             }
@@ -355,116 +458,90 @@ object SingBoxConfigPatcher {
             val dnsObj = obj.optJSONObject("dns")
             if (dnsObj != null) {
                 val servers = dnsObj.optJSONArray("servers") ?: JSONArray().also { dnsObj.put("servers", it) }
+                val remoteDnsTag = DnsConverter.findRemoteDnsTag(obj, primaryProxyTag)
+                    ?: DnsConverter.ensureRemoteDnsTag(obj, primaryProxyTag)
+                val hasPrimaryProxy = outboundsArr.let { outbounds ->
+                    (0 until outbounds.length()).any {
+                        outbounds.optJSONObject(it)?.optString("tag") == primaryProxyTag
+                    }
+                }
 
-                
+                fun configureRemoteServer(tag: String, url: String) {
+                    for (i in 0 until servers.length()) {
+                        val server = servers.optJSONObject(i) ?: continue
+                        if (server.optString("tag") != tag) continue
+                        server.remove("type")
+                        server.remove("server")
+                        server.remove("server_port")
+                        server.remove("path")
+                        server.remove("responses")
+                        server.put("address", url)
+                        if (hasPrimaryProxy) server.put("detour", primaryProxyTag) else server.remove("detour")
+                        V2RayConfigConverter.migrateDnsServerObject(server)
+                        return
+                    }
+                }
+
                 if (primaryDnsUrl.isNotBlank()) {
-                    var foundPrimary = false
+                    configureRemoteServer(remoteDnsTag, primaryDnsUrl)
+                    Log.i(TAG, "injectAdvancedSettings: overridden $remoteDnsTag address to $primaryDnsUrl")
+                } else {
                     for (i in 0 until servers.length()) {
                         val server = servers.optJSONObject(i) ?: continue
-                        if (server.optString("tag") == "dns-remote") {
+                        if (server.optString("tag") != remoteDnsTag) continue
+                        val currentType = server.optString("type", "")
+                        val currentServer = server.optString("server", "")
+                        if ((currentType == "udp" || currentType == "tcp") && currentServer.isNotBlank()) {
                             server.remove("type")
                             server.remove("server")
                             server.remove("server_port")
                             server.remove("path")
                             server.remove("responses")
-                            server.put("address", primaryDnsUrl)
-                            server.put("detour", primaryProxyTag)
-                            server.put("domain_resolver", "dns-direct")
+                            server.put("address", "https://$currentServer/dns-query")
                             V2RayConfigConverter.migrateDnsServerObject(server)
-                            foundPrimary = true
-                            Log.i(TAG, "injectAdvancedSettings: overridden dns-remote address to $primaryDnsUrl")
-                            break
+                            Log.i(TAG, "injectAdvancedSettings: converted auto $remoteDnsTag to DoH")
                         }
-                    }
-                    if (!foundPrimary) {
-                        val primaryServer = JSONObject().apply {
-                            put("tag", "dns-remote")
-                            put("address", primaryDnsUrl)
-                            put("detour", primaryProxyTag)
-                            put("domain_resolver", "dns-direct")
-                        }
-                        V2RayConfigConverter.migrateDnsServerObject(primaryServer)
-                        servers.put(primaryServer)
-                    }
-                } else {
-                    for (i in 0 until servers.length()) {
-                        val server = servers.optJSONObject(i) ?: continue
-                        if (server.optString("tag") == "dns-remote") {
-                            server.put("domain_resolver", "dns-direct")
-                            val currentType = server.optString("type", "")
-                            val currentServer = server.optString("server", "")
-                            if (currentType == "udp" || currentType == "tcp") {
-                                server.remove("type")
-                                server.remove("server")
-                                server.remove("server_port")
-                                server.remove("path")
-                                server.remove("responses")
-                                server.put("address", "https://$currentServer/dns-query")
-                                V2RayConfigConverter.migrateDnsServerObject(server)
-                                Log.i(TAG, "injectAdvancedSettings: converted auto dns-remote to DoH")
-                            }
-                            break
-                        }
+                        break
                     }
                 }
 
-                
                 if (isParallelDns && secondaryDnsUrl.isNotBlank()) {
-                    var foundSecondary = false
+                    val secondaryTag = DnsConverter.findSecondaryDnsTag(obj, remoteDnsTag, primaryProxyTag)
+                        ?: DnsConverter.ensureSecondaryDnsTag(obj, primaryProxyTag)
+                    configureRemoteServer(secondaryTag, secondaryDnsUrl)
+                    Log.i(TAG, "injectAdvancedSettings: overridden $secondaryTag address to $secondaryDnsUrl")
+                } else {
+                    for (i in servers.length() - 1 downTo 0) {
+                        if (servers.optJSONObject(i)?.optString("tag") == DnsConverter.SECONDARY_DNS_TAG) {
+                            servers.remove(i)
+                        }
+                    }
+                }
+
+                val routeResolverTag = DnsConverter.computeRouteDomainResolver(obj)
+                if (routeResolverTag != null) {
+                    val secondaryResolverTag = DnsConverter.findSecondaryDnsTag(obj, remoteDnsTag, primaryProxyTag)
                     for (i in 0 until servers.length()) {
                         val server = servers.optJSONObject(i) ?: continue
-                        if (server.optString("tag") == "dns-remote-secondary") {
-                            server.remove("type")
-                            server.remove("server")
-                            server.remove("server_port")
-                            server.remove("path")
-                            server.remove("responses")
-                            server.put("address", secondaryDnsUrl)
-                            server.put("detour", primaryProxyTag)
-                            server.put("domain_resolver", "dns-direct")
-                            V2RayConfigConverter.migrateDnsServerObject(server)
-                            foundSecondary = true
-                            Log.i(TAG, "injectAdvancedSettings: overridden dns-remote-secondary address to $secondaryDnsUrl")
-                            break
+                        val tag = server.optString("tag")
+                        if ((tag == remoteDnsTag || tag == secondaryResolverTag) && !server.has("domain_resolver")) {
+                            server.put("domain_resolver", routeResolverTag)
                         }
                     }
-                    if (!foundSecondary) {
-                        val secServer = JSONObject().apply {
-                            put("tag", "dns-remote-secondary")
-                            put("address", secondaryDnsUrl)
-                            put("detour", primaryProxyTag)
-                            put("domain_resolver", "dns-direct")
-                        }
-                        V2RayConfigConverter.migrateDnsServerObject(secServer)
-                        servers.put(secServer)
-                        Log.i(TAG, "injectAdvancedSettings: added dns-remote-secondary server ($secondaryDnsUrl)")
-                    }
-                } else {
-                    val newServers = JSONArray()
-                    for (i in 0 until servers.length()) {
-                        val s = servers.optJSONObject(i) ?: continue
-                        if (s.optString("tag") != "dns-remote-secondary") {
-                            newServers.put(s)
-                        }
-                    }
-                    dnsObj.put("servers", newServers)
+                    obj.optJSONObject("route")?.put("default_domain_resolver", routeResolverTag)
                 }
 
-                val route = obj.optJSONObject("route")
-                if (route != null) {
-                    route.put("default_domain_resolver", "dns-direct")
+                if (settings.isRemoteDnsStrictlyTun) {
+                    dnsObj.put("final", remoteDnsTag)
+                    Log.i(TAG, "injectAdvancedSettings: applied strictly TUN mode for DNS (final = $remoteDnsTag)")
                 }
-
-                val isStrictlyTun = settings.isRemoteDnsStrictlyTun
-                if (isStrictlyTun) {
-                    dnsObj.put("final", "dns-remote")
-                    Log.i(TAG, "injectAdvancedSettings: applied strictly TUN mode for DNS (final = dns-remote)")
-                }
+                DnsConverter.sanitizeDnsServerReferences(obj)
             }
 
             val mtuValue = settings.mtu.toIntOrNull() ?: 1500
             val stackValue = settings.tunStack.ifBlank { "gvisor" }
             val fakeIpEnabled = settings.isFakeIpEnabled
+            obj.optJSONObject("route")?.put("auto_detect_interface", true)
             val inbounds = obj.optJSONArray("inbounds")
             if (inbounds != null) {
                 for (i in 0 until inbounds.length()) {
@@ -538,6 +615,8 @@ object SingBoxConfigPatcher {
             }
 
             if (dnsObj != null) {
+                val parallelRemoteTag = DnsConverter.findRemoteDnsTag(obj, primaryProxyTag)
+                    ?: DnsConverter.ensureRemoteDnsTag(obj, primaryProxyTag)
                 val dnsRules = dnsObj.optJSONArray("rules") ?: JSONArray().also { dnsObj.put("rules", it) }
                 val filteredRules = JSONArray()
                 for (i in 0 until dnsRules.length()) {
@@ -547,17 +626,19 @@ object SingBoxConfigPatcher {
                     if (tag == "resp_primary" || tag == "resp_secondary" || mr == "resp_primary" || mr == "resp_secondary") {
                         continue
                     }
-                    if (r.optString("server") == "dns-remote") {
+                    if (r.optString("server") == parallelRemoteTag) {
                         r.put("remove_client_subnet", true)
                     }
                     filteredRules.put(r)
                 }
 
                 if (isParallelDns && secondaryDnsUrl.isNotBlank()) {
+                    val parallelSecondaryTag = DnsConverter.findSecondaryDnsTag(obj, parallelRemoteTag, primaryProxyTag)
+                        ?: DnsConverter.ensureSecondaryDnsTag(obj, primaryProxyTag)
                     filteredRules.put(
                         JSONObject().apply {
                             put("action", "evaluate")
-                            put("server", "dns-remote")
+                            put("server", parallelRemoteTag)
                             put("tag", "resp_primary")
                             put("remove_client_subnet", true)
                         }
@@ -565,9 +646,8 @@ object SingBoxConfigPatcher {
                     filteredRules.put(
                         JSONObject().apply {
                             put("action", "evaluate")
-                            put("server", "dns-remote-secondary")
+                            put("server", parallelSecondaryTag)
                             put("tag", "resp_secondary")
-                            put("speculative", true)
                             put("remove_client_subnet", true)
                         }
                     )
@@ -585,13 +665,12 @@ object SingBoxConfigPatcher {
                             put("race", true)
                         }
                     )
-                    Log.i(TAG, "injectAdvancedSettings: injected Parallel DNS race rules (dns-remote vs dns-remote-secondary)")
+                    Log.i(TAG, "injectAdvancedSettings: injected Parallel DNS race rules ($parallelRemoteTag vs $parallelSecondaryTag)")
                 }
                 dnsObj.put("rules", filteredRules)
             }
 
-            val outbounds =
-                    obj.optJSONArray("outbounds") ?: return obj.toString().replace("\\/", "/")
+            val outbounds = obj.optJSONArray("outbounds") ?: JSONArray()
 
             val isChromeParrotEnabled = settings.isChromeParrotEnabled
             for (i in 0 until outbounds.length()) {
@@ -671,6 +750,8 @@ object SingBoxConfigPatcher {
                 }
             }
 
+            cacheRemoteRuleSets(obj, context)
+
             sanitizeRouteOutboundReferences(obj)
 
             obj.toString().replace("\\/", "/")
@@ -724,7 +805,7 @@ object SingBoxConfigPatcher {
     }
 
     private fun sanitizeRouteOutboundReferences(obj: JSONObject) {
-        val outbounds = obj.optJSONArray("outbounds") ?: return
+        val outbounds = obj.optJSONArray("outbounds") ?: JSONArray()
         val knownTags = mutableSetOf<String>()
         val outboundTypes = mutableMapOf<String, String>()
         for (i in 0 until outbounds.length()) {
@@ -742,8 +823,55 @@ object SingBoxConfigPatcher {
             }
         }
 
+        for (i in 0 until outbounds.length()) {
+            val outbound = outbounds.optJSONObject(i) ?: continue
+            val detour = outbound.optString("detour", "")
+            if (detour.isNotEmpty() && detour !in knownTags) {
+                outbound.remove("detour")
+                Log.w(TAG, "Sanitizer: removed unknown detour '$detour' from '${outbound.optString("tag")}'")
+            }
+            val type = outbound.optString("type")
+            if (type != "selector" && type != "urltest") continue
+            val members = outbound.optJSONArray("outbounds") ?: continue
+            val valid = JSONArray()
+            val seenMembers = mutableSetOf<String>()
+            for (j in 0 until members.length()) {
+                val member = members.optString(j, "")
+                if (member in knownTags && seenMembers.add(member)) valid.put(member)
+            }
+            if (valid.length() == 0) {
+                val fallback = SingBoxConfigChainer.findPrimaryProxyTag(outbounds)
+                if (fallback in knownTags && fallback != outbound.optString("tag")) {
+                    valid.put(fallback)
+                } else if ("direct" in knownTags) {
+                    valid.put("direct")
+                }
+            }
+            if (valid.length() != members.length()) {
+                outbound.put("outbounds", valid)
+                Log.w(TAG, "Sanitizer: removed unknown members from '$type' '${outbound.optString("tag")}'")
+            }
+        }
+
+        val primaryProxyTag = SingBoxConfigChainer.findPrimaryProxyTag(outbounds)
+        obj.optJSONObject("dns")?.optJSONArray("servers")?.let { servers ->
+            for (i in 0 until servers.length()) {
+                val server = servers.optJSONObject(i) ?: continue
+                val detour = server.optString("detour", "")
+                if (detour.isEmpty() || detour in knownTags) continue
+                val serverTag = server.optString("tag")
+                if (primaryProxyTag in knownTags && primaryProxyTag != serverTag) {
+                    server.put("detour", primaryProxyTag)
+                    Log.w(TAG, "Sanitizer: replaced unknown DNS detour '$detour' with '$primaryProxyTag'")
+                } else {
+                    server.remove("detour")
+                    Log.w(TAG, "Sanitizer: removed unknown DNS detour '$detour' from '$serverTag'")
+                }
+            }
+        }
+
         val route = obj.optJSONObject("route") ?: return
-        val rules = route.optJSONArray("rules") ?: return
+        val rules = route.optJSONArray("rules") ?: JSONArray()
         val sanitized = JSONArray()
         for (i in 0 until rules.length()) {
             val rule = rules.optJSONObject(i) ?: continue
@@ -773,11 +901,16 @@ object SingBoxConfigPatcher {
         route.put("rules", sanitized)
 
         val finalTag = route.optString("final", "")
-        if (finalTag.isNotEmpty() && finalTag !in knownTags) {
-            val fallback = SingBoxConfigChainer.findPrimaryProxyTag(outbounds)
-            val newFinal = if (fallback in knownTags) fallback else "direct"
-            route.put("final", newFinal)
-            Log.w(TAG, "Sanitizer: replaced unknown final outbound '$finalTag' with '$newFinal'")
+        if (finalTag.isNotEmpty() && finalTag !in knownTags && knownTags.isNotEmpty()) {
+            val newFinal = when {
+                primaryProxyTag in knownTags -> primaryProxyTag
+                "direct" in knownTags -> "direct"
+                else -> finalTag
+            }
+            if (newFinal != finalTag) {
+                route.put("final", newFinal)
+                Log.w(TAG, "Sanitizer: replaced unknown final outbound '$finalTag' with '$newFinal'")
+            }
         }
     }
 
@@ -788,6 +921,80 @@ object SingBoxConfigPatcher {
             if (rule.has("action")) count++ else break
         }
         return count
+    }
+
+    private fun injectCustomRouting(obj: JSONObject, settings: SettingsManager, context: Context) {
+        val config = CustomRoutingStore.load(settings)
+        val hasGroups = config.groups.any { !it.isEmpty }
+        val hasRuleSets = config.ruleSets.any { it.enabled }
+        if (!hasGroups && !hasRuleSets) return
+
+        val route = obj.optJSONObject("route") ?: return
+        val rules = route.optJSONArray("rules") ?: JSONArray().also { route.put("rules", it) }
+        val proxyTag = SingBoxConfigChainer.findPrimaryProxyTag(obj.optJSONArray("outbounds") ?: JSONArray())
+
+        val customRules = mutableListOf<JSONObject>()
+
+        for (group in config.groups) {
+            if (group.isEmpty) continue
+            val domains = group.domains.filter { it.isNotBlank() }
+            val ips = group.ips.filter { it.isNotBlank() }
+            if (domains.isEmpty() && ips.isEmpty()) continue
+            customRules += JSONObject().apply {
+                if (domains.isNotEmpty()) put("domain_suffix", JSONArray(domains))
+                if (ips.isNotEmpty()) put("ip_cidr", JSONArray(ips))
+                put("outbound", resolveCustomOutbound(group.outbound, proxyTag))
+            }
+            Log.i(TAG, "injectCustomRouting: group=${group.outbound}, domains=${domains.size}, ips=${ips.size}")
+        }
+
+        for (ruleSet in config.ruleSets) {
+            if (!ruleSet.enabled) continue
+            val file = File(context.filesDir, ruleSet.fileName)
+            if (!file.exists() || file.length() == 0L) {
+                Log.w(TAG, "injectCustomRouting: missing file for '${ruleSet.name}' (${ruleSet.fileName})")
+                continue
+            }
+            ensureCustomRuleSetDef(route, ruleSet.ruleTag, file)
+            customRules += JSONObject().apply {
+                put("rule_set", JSONArray().put(ruleSet.ruleTag))
+                put("outbound", resolveCustomOutbound(ruleSet.outbound, proxyTag))
+            }
+            Log.i(TAG, "injectCustomRouting: rule set '${ruleSet.name}' → ${ruleSet.outbound}")
+        }
+
+        insertRulesAfterActions(rules, customRules)
+    }
+
+    private fun resolveCustomOutbound(outbound: String, proxyTag: String): String = when (outbound) {
+        OUTBOUND_PROXY -> proxyTag
+        OUTBOUND_BLOCK -> "block"
+        else -> "direct"
+    }
+
+    private fun ensureCustomRuleSetDef(route: JSONObject, tag: String, file: File) {
+        val ruleSets = route.optJSONArray("rule_set") ?: JSONArray().also { route.put("rule_set", it) }
+        for (i in 0 until ruleSets.length()) {
+            if (ruleSets.optJSONObject(i)?.optString("tag") == tag) return
+        }
+        val format = if (file.extension.equals("json", ignoreCase = true)) "source" else "binary"
+        ruleSets.put(JSONObject().apply {
+            put("tag", tag)
+            put("type", "local")
+            put("format", format)
+            put("path", file.absolutePath)
+        })
+    }
+
+    private fun insertRulesAfterActions(rules: JSONArray, newRules: List<JSONObject>) {
+        if (newRules.isEmpty()) return
+        val insertPos = findActionRulesCount(rules)
+        val rebuilt = JSONArray()
+        for (i in 0 until insertPos) rebuilt.put(rules.opt(i))
+        newRules.forEach { rebuilt.put(it) }
+        for (i in insertPos until rules.length()) rebuilt.put(rules.opt(i))
+        while (rules.length() > 0) rules.remove(0)
+        for (i in 0 until rebuilt.length()) rules.put(rebuilt.opt(i))
     }
 
     private fun injectOrUpdateRuleSet(
@@ -811,22 +1018,14 @@ object SingBoxConfigPatcher {
             }
         }
         
-        val insertPos = findActionRulesCount(rules)
         val newRule = JSONObject().apply {
             put("rule_set", JSONArray().put(ruleSetTag))
             put("outbound", targetOutbound)
         }
-        
-        val rebuilt = JSONArray()
-        for (i in 0 until insertPos) rebuilt.put(rules.opt(i))
-        rebuilt.put(newRule)
-        for (i in insertPos until rules.length()) rebuilt.put(rules.opt(i))
-        
-        while (rules.length() > 0) rules.remove(0)
-        for (i in 0 until rebuilt.length()) rules.put(rebuilt.opt(i))
+        rules.put(newRule)
 
         ensureRuleSetDef(route, ruleSetTag, srsFileName, context)
-        Log.i(TAG, "injectOrUpdateRuleSet: inserted '$ruleSetTag' at pos=$insertPos, outbound=$targetOutbound")
+        Log.i(TAG, "injectOrUpdateRuleSet: appended '$ruleSetTag', outbound=$targetOutbound")
     }
 
     private fun injectOrUpdatePrivateIpRule(rules: JSONArray, targetOutbound: String) {
@@ -883,15 +1082,132 @@ object SingBoxConfigPatcher {
         for (i in 0 until ruleSets.length()) {
             if (ruleSets.optJSONObject(i)?.optString("tag") == tag) return
         }
-        ruleSets.put(JSONObject().apply {
-            put("tag", tag)
-            put("type", "local")
-            put("format", "binary")
-            val filesDir = context.filesDir.absolutePath
-            val absolutePath = if (srsFileName.startsWith("/")) srsFileName else "$filesDir/$srsFileName"
-            put("path", absolutePath)
-        })
-        Log.i(TAG, "ensureRuleSetDef: added definition for '$tag'")
+        val filesDir = context.filesDir.absolutePath
+        val localFile = if (srsFileName.startsWith("/")) java.io.File(srsFileName)
+        else java.io.File(filesDir, srsFileName)
+        if (localFile.exists()) {
+            ruleSets.put(JSONObject().apply {
+                put("tag", tag)
+                put("type", "local")
+                put("format", "binary")
+                put("path", localFile.absolutePath)
+            })
+            Log.i(TAG, "ensureRuleSetDef: added local definition for '$tag'")
+            return
+        }
+        val separator = tag.indexOf('-')
+        if (separator <= 0) {
+            Log.w(TAG, "ensureRuleSetDef: no local file for '$tag'")
+            return
+        }
+        val kind = tag.substring(0, separator)
+        val definition = LegacyRuleSetConverter.resolve(kind, tag.substring(separator + 1))
+        if (definition == null) {
+            Log.w(TAG, "ensureRuleSetDef: no rule-set definition for '$tag'")
+            return
+        }
+        LegacyRuleSetConverter.ensureDefinition(route, definition)
+        Log.i(TAG, "ensureRuleSetDef: added remote definition for '$tag'")
+    }
+
+    // Sing-box initializes remote rule-sets before the tunnel exists, so the core cannot resolve
+    // their URLs through the proxy. Caching them here keeps startup independent of the network.
+    private fun cacheRemoteRuleSets(obj: JSONObject, context: Context) {
+        val route = obj.optJSONObject("route") ?: return
+        val ruleSets = route.optJSONArray("rule_set") ?: return
+        val unavailable = mutableSetOf<String>()
+        for (i in 0 until ruleSets.length()) {
+            val definition = ruleSets.optJSONObject(i) ?: continue
+            if (definition.optString("type") != "remote") continue
+            val tag = definition.optString("tag")
+            if (tag.isEmpty()) continue
+            val target = File(context.filesDir, "$tag.srs")
+            if (!isRuleSetFileValid(target)) {
+                target.delete()
+                if (!downloadRuleSet(definition.optString("url"), target)) {
+                    unavailable.add(tag)
+                    continue
+                }
+            }
+            definition.put("type", "local")
+            definition.put("format", "binary")
+            definition.put("path", target.absolutePath)
+            definition.remove("url")
+            definition.remove("initial_path")
+            definition.remove("download_detour")
+            Log.i(TAG, "cacheRemoteRuleSets: '$tag' cached as local file")
+        }
+        if (unavailable.isEmpty()) return
+        dropRuleSets(route, obj.optJSONObject("dns"), unavailable)
+    }
+
+    private fun downloadRuleSet(url: String, target: File): Boolean {
+        if (url.isEmpty()) return false
+        val temp = File(target.parentFile, "${target.name}.tmp")
+        try {
+            ruleSetHttpClient.newCall(Request.Builder().url(url).build()).execute().use { response ->
+                if (!response.isSuccessful) {
+                    Log.w(TAG, "downloadRuleSet: HTTP ${response.code} for $url")
+                    return false
+                }
+                response.body.byteStream().use { input -> temp.outputStream().use { input.copyTo(it) } }
+            }
+        } catch (e: Exception) {
+            temp.delete()
+            Log.w(TAG, "downloadRuleSet: failed for $url (${e.message})")
+            return false
+        }
+        if (!isRuleSetFileValid(temp) || !temp.renameTo(target)) {
+            temp.delete()
+            Log.w(TAG, "downloadRuleSet: invalid rule-set from $url")
+            return false
+        }
+        return true
+    }
+
+    // Binary rule-sets start with the "SRS" magic, which filters out HTML error and captive portal pages.
+    private fun isRuleSetFileValid(file: File): Boolean {
+        if (!file.isFile || file.length() < 4L) return false
+        return try {
+            file.inputStream().use { input ->
+                val magic = ByteArray(3)
+                input.read(magic) == magic.size && magic.contentEquals(ruleSetMagic)
+            }
+        } catch (e: Exception) {
+            false
+        }
+    }
+
+    private fun dropRuleSets(route: JSONObject, dns: JSONObject?, unavailable: Set<String>) {
+        val ruleSets = route.optJSONArray("rule_set") ?: return
+        val kept = JSONArray()
+        for (i in 0 until ruleSets.length()) {
+            val definition = ruleSets.optJSONObject(i) ?: continue
+            if (definition.optString("tag") in unavailable) continue
+            kept.put(definition)
+        }
+        route.put("rule_set", kept)
+        removeRuleSetReferences(route.optJSONArray("rules"), unavailable)
+        removeRuleSetReferences(dns?.optJSONArray("rules"), unavailable)
+        Log.w(TAG, "dropRuleSets: removed unavailable rule-sets ${unavailable.joinToString()}")
+    }
+
+    private fun removeRuleSetReferences(rules: JSONArray?, unavailable: Set<String>) {
+        if (rules == null) return
+        for (i in rules.length() - 1 downTo 0) {
+            val rule = rules.optJSONObject(i) ?: continue
+            val ruleSets = rule.optJSONArray("rule_set")
+            if (ruleSets == null) {
+                if (rule.opt("rule_set") is String && rule.optString("rule_set") in unavailable) rules.remove(i)
+                continue
+            }
+            val kept = JSONArray()
+            for (j in 0 until ruleSets.length()) {
+                val tag = ruleSets.optString(j)
+                if (tag !in unavailable) kept.put(tag)
+            }
+            if (kept.length() == 0) rules.remove(i) else rule.put("rule_set", kept)
+        }
     }
 
     private fun resolveDnsUrl(mode: String, type: String, customUrl: String): String {

@@ -41,6 +41,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import flare.client.app.R
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.viewinterop.AndroidView
 import android.view.View
@@ -399,17 +400,6 @@ fun ProfileCard(
             hazeState = hazeState,
             touchOffset = touchOffset
         )
-        
-        
-        if (cornerType != DisplayItem.CornerType.BOTTOM && cornerType != DisplayItem.CornerType.ALL) {
-            HorizontalDivider(
-                modifier = Modifier
-                    .align(Alignment.BottomCenter)
-                    .fillMaxWidth(),
-                thickness = 0.5.dp,
-                color = if (FlareTheme.colors.isDark) Color.White.copy(alpha = 0.15f) else Color.Black.copy(alpha = 0.05f)
-            )
-        }
     }
 }
 
@@ -548,7 +538,7 @@ fun SubscriptionCard(
                             ) {
                                 if (expire > 0) {
                                     val expireMillis = if (expire > 1000000000000L) expire else expire * 1000L
-                                    val date = java.text.SimpleDateFormat("dd.MM.yyyy", java.util.Locale.getDefault()).format(java.util.Date(expireMillis))
+                                    val date = java.text.SimpleDateFormat("dd.MM.yyyy", LocalConfiguration.current.locales[0]).format(java.util.Date(expireMillis))
                                     Text(
                                         text = I18n.strings.label_expires.format(date),
                                         fontFamily = GeologicaMedium,
@@ -701,8 +691,7 @@ fun SubscriptionCard(
                                         onDismissRequest = { menuExpanded = false },
                                         items = items,
                                         hazeState = hazeState,
-                                        alignment = Alignment.TopEnd,
-                                        expandFromAnchor = true
+                                        alignment = Alignment.TopEnd
                                     )
                                 }
                             }

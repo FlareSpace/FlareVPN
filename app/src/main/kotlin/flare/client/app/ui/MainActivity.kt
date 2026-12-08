@@ -74,7 +74,6 @@ import androidx.core.view.WindowCompat
 import androidx.core.view.WindowInsetsCompat
 import androidx.recyclerview.widget.ItemTouchHelper
 
-import androidx.compose.ui.graphics.graphicsLayer
 import flare.client.app.ui.components.*
 import flare.client.app.ui.components.dialogs.*
 import androidx.compose.runtime.remember
@@ -245,7 +244,7 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun applyWindowBaseBackground(isDark: Boolean) {
-        applyWindowBaseBackground(if (isDark) Color.BLACK else Color.rgb(239, 241, 244))
+        applyWindowBaseBackground(if (isDark) Color.rgb(15, 16, 20) else Color.rgb(239, 241, 244))
     }
 
     private fun setupPermissions() {
@@ -357,6 +356,7 @@ class MainActivity : AppCompatActivity() {
         ThemeManager.lastUiMode = currentUiMode
         settings = SettingsManager(this)
         DynamicAndroidFont.activeFontKey = settings.fontFamily
+        I18n.updateLocale(settings.appLanguage)
         settingsViewModel.syncTheme(settings)
         settingsViewModel.composeSystemIsDark =
             (applicationContext.resources.configuration.uiMode and android.content.res.Configuration.UI_MODE_NIGHT_MASK) == android.content.res.Configuration.UI_MODE_NIGHT_YES
@@ -375,17 +375,6 @@ class MainActivity : AppCompatActivity() {
         }
 
         setContent {
-            var screenAlpha by androidx.compose.runtime.remember { androidx.compose.runtime.mutableStateOf(0f) }
-            androidx.compose.runtime.LaunchedEffect(Unit) {
-                androidx.compose.animation.core.animate(
-                    initialValue = 0f,
-                    targetValue = 1f,
-                    animationSpec = androidx.compose.animation.core.tween(durationMillis = 300, easing = androidx.compose.animation.core.LinearOutSlowInEasing)
-                ) { value, _ ->
-                    screenAlpha = value
-                }
-            }
-
             val appHazeState = rememberHazeState()
             val dialogHazeState = rememberHazeState()
             val noticeState by viewModel.noticeState.collectAsState()
@@ -414,7 +403,6 @@ class MainActivity : AppCompatActivity() {
                     modifier = Modifier
                         .fillMaxSize()
                         .background(windowBaseBackground)
-                        .graphicsLayer { alpha = screenAlpha }
                         .let { if (FlareTheme.effects.isBlurEnabled) it.hazeSource(state = dialogHazeState) else it }
                 ) {
                     FlareApp(
@@ -901,7 +889,7 @@ class MainActivity : AppCompatActivity() {
                 }
 
                 if (noticeState.needsToShow) {
-                    val sysLang = java.util.Locale.getDefault().language.lowercase()
+                    val sysLang = androidx.compose.ui.platform.LocalConfiguration.current.locales[0].language.lowercase()
                     val currentLang = settingsViewModel.composeAppLanguage
                     val isRu = if (currentLang == "auto") sysLang == "ru" else currentLang == "ru"
 
@@ -947,7 +935,6 @@ class MainActivity : AppCompatActivity() {
 
 
     private fun initializeMainUI() {
-        I18n.updateLocale(settings.appLanguage)
         settingsViewModel.syncAll(settings)
         settingsViewModel.composeSystemIsDark = (applicationContext.resources.configuration.uiMode and android.content.res.Configuration.UI_MODE_NIGHT_MASK) == android.content.res.Configuration.UI_MODE_NIGHT_YES
         settingsViewModel.composeSplitTunnelingDesc = getSplitTunnelingDesc()

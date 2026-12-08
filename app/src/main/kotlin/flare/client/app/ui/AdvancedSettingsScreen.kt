@@ -23,6 +23,7 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import android.content.Context
+import android.os.Build
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -574,7 +575,9 @@ fun AdvancedSettingsScreen(
                                             try {
                                                 val connectivityManager = context.getSystemService(Context.CONNECTIVITY_SERVICE) as android.net.ConnectivityManager
                                                 val activeNetwork = connectivityManager.activeNetwork
-                                                osMtu = connectivityManager.getLinkProperties(activeNetwork)?.mtu ?: 0
+                                                osMtu = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+                                                    connectivityManager.getLinkProperties(activeNetwork)?.mtu ?: 0
+                                                } else 0
                                             } catch (e: Exception) {
                                                 
                                             }

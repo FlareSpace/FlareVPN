@@ -1,6 +1,5 @@
 package flare.client.app.ui.components
 
-import flare.client.app.ui.i18n.I18n
 
 import androidx.compose.animation.*
 import androidx.compose.animation.core.tween
@@ -11,16 +10,11 @@ import androidx.compose.animation.core.spring
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.gestures.detectTapGestures
-import androidx.compose.foundation.interaction.MutableInteractionSource
-import androidx.compose.foundation.interaction.collectIsPressedAsState
-import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.*
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.KeyboardOptions
@@ -34,9 +28,7 @@ import androidx.compose.material3.*
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.composed
@@ -54,12 +46,10 @@ import androidx.compose.ui.graphics.ShaderBrush
 import androidx.compose.ui.graphics.TileMode
 import androidx.compose.ui.graphics.compositeOver
 import androidx.compose.ui.graphics.CompositingStrategy
-import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.nativeCanvas
 import androidx.compose.ui.graphics.drawscope.drawIntoCanvas
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalView
-import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.Font
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
@@ -67,7 +57,6 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.graphics.asComposeRenderEffect
-import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.platform.LocalDensity
 import dev.chrisbanes.haze.HazeState
@@ -77,7 +66,6 @@ import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.text.font.FontVariation
 import androidx.compose.ui.text.ExperimentalTextApi
-import flare.client.app.R
 import flare.client.app.data.model.DisplayItem
 import flare.client.app.ui.theme.FlareTheme
 import androidx.compose.foundation.ScrollState
@@ -303,169 +291,5 @@ fun GlassIconContainer(
                 )
         )
         content()
-    }
-}
-
-@Composable
-fun FlareRoutingCard(
-    rule: flare.client.app.ui.viewmodel.RoutingRuleState,
-    onToggle: (Boolean) -> Unit,
-    onModeClick: (String) -> Unit,
-    onDownloadClick: () -> Unit,
-    accentColor: Color = FlareTheme.colors.accent,
-    hazeState: HazeState? = null
-) {
-    FlareCard(
-        modifier = Modifier.padding(bottom = 12.dp),
-        cornerType = DisplayItem.CornerType.ALL,
-        paddingVertical = 16.dp
-    ) {
-        var menuExpanded by remember { mutableStateOf(false) }
-        
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-            Column(modifier = Modifier.weight(1f)) {
-                Text(
-                    text = rule.title(),
-                    fontFamily = GeologicaMedium,
-                    fontSize = 17.sp,
-                    color = FlareTheme.colors.textPrimary
-                )
-                val description = rule.description?.invoke() ?: ""
-                if (description.isNotEmpty()) {
-                    Text(
-                        text = description,
-                        fontFamily = GeologicaRegular,
-                        fontSize = 12.sp,
-                        color = FlareTheme.colors.textSecondary,
-                        modifier = Modifier.padding(top = 2.dp)
-                    )
-                }
-            }
-            FlareGlassSwitch(
-                checked = rule.isEnabled,
-                onCheckedChange = onToggle,
-                accentColor = accentColor
-            )
-        }
-
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(top = 8.dp),
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-            if (rule.isDownloading) {
-                CircularProgressIndicator(
-                    progress = { rule.progress / 100f },
-                    modifier = Modifier.size(16.dp).padding(start = 4.dp),
-                    color = accentColor,
-                    strokeWidth = 2.dp,
-                    trackColor = Color.White.copy(alpha = 0.12f)
-                )
-                FlareAnimatedPercentText(
-                    progress = rule.progress,
-                    modifier = Modifier.padding(start = 6.dp)
-                )
-            } else {
-                val isDownloaded = flare.client.app.singbox.GeoFileManager.isFileDownloaded(
-                    androidx.compose.ui.platform.LocalContext.current,
-                    rule.fileNames.first()
-                )
-                
-                val iconRes = if (isDownloaded) R.drawable.ic_refresh else R.drawable.ic_download
-                
-                IconButton(
-                    onClick = onDownloadClick,
-                    modifier = Modifier.size(32.dp)
-                ) {
-                    Icon(
-                        painter = painterResource(iconRes),
-                        contentDescription = null,
-                        tint = FlareTheme.colors.textSecondary,
-                        modifier = Modifier.size(18.dp)
-                    )
-                }
-
-                val updateText = if (isDownloaded) {
-                    if (rule.lastUpdate == 0L) {
-                        if (rule.isBuiltin) I18n.strings.routing_badge_builtin
-                        else I18n.strings.routing_update_never
-                    } else {
-                        val sdf = java.text.SimpleDateFormat("dd.MM.yyyy HH:mm", java.util.Locale.getDefault())
-                        sdf.format(java.util.Date(rule.lastUpdate))
-                    }
-                } else {
-                    I18n.strings.routing_action_download
-                }
-
-                Text(
-                    text = updateText,
-                    fontFamily = GeologicaRegular,
-                    fontSize = 12.sp,
-                    color = FlareTheme.colors.textSecondary,
-                    modifier = Modifier.padding(start = 2.dp)
-                )
-            }
-
-            Spacer(modifier = Modifier.weight(1f))
-
-            Box {
-                Row(
-                    modifier = Modifier
-                        .clip(RoundedCornerShape(4.dp))
-                        .clickable(
-                            interactionSource = remember { MutableInteractionSource() },
-                            indication = null,
-                            onClick = { menuExpanded = true }
-                        )
-                        .padding(4.dp),
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    val modeText = when (rule.mode) {
-                        "proxy" -> I18n.strings.routing_mode_proxy
-                        "block" -> I18n.strings.routing_mode_block
-                        "direct" -> I18n.strings.routing_mode_direct
-                        else -> I18n.strings.routing_mode_direct
-                    }
-                    Text(
-                        text = modeText,
-                        fontFamily = GeologicaMedium,
-                        fontSize = 13.sp,
-                        color = accentColor
-                    )
-                    Icon(
-                        painter = painterResource(R.drawable.ic_arrow_right),
-                        contentDescription = null,
-                        tint = accentColor,
-                        modifier = Modifier
-                            .size(13.dp)
-                            .padding(start = 3.dp)
-                            .graphicsLayer(rotationZ = 90f)
-                    )
-                }
-
-                val modes = listOf(
-                    "proxy" to I18n.strings.routing_mode_proxy,
-                    "direct" to I18n.strings.routing_mode_direct,
-                    "block" to I18n.strings.routing_mode_block
-                )
-                
-                FlareGlassMenu(
-                    expanded = menuExpanded,
-                    onDismissRequest = { menuExpanded = false },
-                    items = modes.mapIndexed { i, mode ->
-                        flare.client.app.util.GlassUtils.MenuItem(i, mode.second) {
-                            onModeClick(mode.first)
-                            menuExpanded = false
-                        }
-                    },
-                    hazeState = hazeState,
-                    alignment = Alignment.TopEnd
-                )
-            }
-        }
     }
 }

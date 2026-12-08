@@ -106,6 +106,7 @@ private const val LIQUID_GLASS_AGSL = """
     uniform float outline_thickness;
     uniform float density;
     uniform float is_liquid_glass_enabled;
+    uniform float rim_intensity;
     
     half sdfRect(half2 p, half4 r) {
       r.xy = (p.x > 0.0) ? r.xy : r.zw;
@@ -169,9 +170,9 @@ private const val LIQUID_GLASS_AGSL = """
         
         if (is_dark_mode > 0.5) {
             half thinHlMask = smoothstep(2.0 * density, 0.0, edgeDist);
-            tlHighlight = pow(tlDir, 8.0) * thinHlMask * 0.35;
+            tlHighlight = pow(tlDir, 8.0) * thinHlMask * 0.35 * rim_intensity;
         } else {
-            tlHighlight = pow(tlDir, 8.0) * smoothstep(3.0 * density, 0.0, edgeDist) * 0.8;
+            tlHighlight = pow(tlDir, 8.0) * smoothstep(3.0 * density, 0.0, edgeDist) * 0.8 * rim_intensity;
             if (has_outline > 0.5) {
                 half outlineMask = smoothstep(outline_thickness, 0.0, edgeDist);
                 result.rgb = mix(result.rgb, half3(0.0), outlineMask * 0.15);
@@ -194,7 +195,8 @@ fun Modifier.flareGlass(
     index: Float = 1.52f,
     glassHeight: Float = 0.12f,
     hasOutline: Boolean = false,
-    outlineThickness: Float = 1.0f
+    outlineThickness: Float = 1.0f,
+    rimIntensity: Float = 1f
 ): Modifier = composed {
     val isLiquidGlassEnabled = FlareTheme.effects.isLiquidGlassEnabled
     if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.TIRAMISU) {
@@ -228,6 +230,7 @@ fun Modifier.flareGlass(
             shader.setFloatUniform("outline_thickness", outlineThickness * dp)
             shader.setFloatUniform("density", dp)
             shader.setFloatUniform("is_liquid_glass_enabled", if (isLiquidGlassEnabled) 1f else 0f)
+            shader.setFloatUniform("rim_intensity", rimIntensity)
 
             renderEffect = android.graphics.RenderEffect.createRuntimeShaderEffect(shader, "img").asComposeRenderEffect()
         }

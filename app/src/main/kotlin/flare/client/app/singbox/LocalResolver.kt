@@ -1,5 +1,6 @@
 package flare.client.app.singbox
 
+import android.annotation.SuppressLint
 import android.content.Context
 import android.net.ConnectivityManager
 import android.net.DnsResolver
@@ -56,6 +57,8 @@ object LocalResolver : LocalDNSTransport {
 
     override fun raw(): Boolean = Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q
 
+    // OsConstants.ENONET is a compile-time constant inlined by the compiler, safe below API 31
+    @SuppressLint("NewApi")
     @RequiresApi(Build.VERSION_CODES.Q)
     override fun exchange(ctx: ExchangeContext, message: ByteArray) {
         val network = getActiveNetwork()

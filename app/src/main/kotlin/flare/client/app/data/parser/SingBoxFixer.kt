@@ -140,6 +140,7 @@ object SingBoxFixer {
         val dnsRulesStr = dnsRules.toString()
 
         val outbounds = obj.optJSONArray("outbounds")
+        var directDnsTag: String? = null
         if (outbounds != null) {
             val proxyDomainsSet = linkedSetOf<String>()
             for (i in 0 until outbounds.length()) {
@@ -178,30 +179,41 @@ object SingBoxFixer {
                 if (server.isNotEmpty() && !server[0].isDigit() && !dnsRulesStr.contains(server)) {
                     proxyDomainsSet.add(server)
                 }
-                if (server.isNotEmpty() && !isIpAddress(server) && !ob.has("domain_resolver")) {
-                    ob.put("domain_resolver", "dns-direct")
+            }
+            directDnsTag = DnsConverter.computeRouteDomainResolver(obj)
+            if (directDnsTag != null) {
+                for (i in 0 until outbounds.length()) {
+                    val ob = outbounds.optJSONObject(i) ?: continue
+                    val server = ob.optString("server", "")
+                    if (server.isNotEmpty() && !isIpAddress(server) && !ob.has("domain_resolver")) {
+                        ob.put("domain_resolver", directDnsTag)
+                    }
                 }
             }
             val proxyDomains = JSONArray()
             proxyDomainsSet.forEach { proxyDomains.put(it) }
-            if (proxyDomains.length() > 0) {
+            if (proxyDomains.length() > 0 && directDnsTag != null) {
                 val newDnsRules = JSONArray()
                 newDnsRules.put(
                     JSONObject().apply {
                         put("domain", proxyDomains)
-                        put("server", "dns-direct")
+                        put("server", directDnsTag)
                     }
                 )
                 for (i in 0 until dnsRules.length()) newDnsRules.put(dnsRules.get(i))
                 dns.put("rules", newDnsRules)
             }
         }
+        if (directDnsTag != null && !route.has("default_domain_resolver")) {
+            route.put("default_domain_resolver", directDnsTag)
+        }
+        DnsConverter.sanitizeDnsServerReferences(obj)
 
         
         DnsConverter.fixDnsRemoteDetour(obj)
 
         if (!route.has("auto_detect_interface")) {
-            route.put("auto_detect_interface", false)
+            route.put("auto_detect_interface", true)
         }
         val rules = route.optJSONArray("rules") ?: JSONArray().also { route.put("rules", it) }
 
@@ -245,65 +257,72 @@ object SingBoxFixer {
         val sanitizedRules = sanitizeOutboundReferences(obj, route, newRules)
         route.put("rules", sanitizedRules)
 
+        val extraPrivateRules = JSONArray()
         for (i in 0 until sanitizedRules.length()) {
             val rule = sanitizedRules.optJSONObject(i) ?: continue
-            if (rule.has("geosite")) {
-                val gs = rule.optJSONArray("geosite")
-                if (gs != null) {
-                    for (j in 0 until gs.length()) {
-                        if (gs.optString(j) == "category-ru" || gs.optString(j) == "ru") {
-                            rule.remove("geosite")
-                            rule.put("rule_set", JSONArray().put("geosite-ru"))
-                        }
+            val ruleSetTags = JSONArray()
+            val geosite = rule.optJSONArray("geosite")
+            if (geosite != null) {
+                for (j in 0 until geosite.length()) {
+                    val tag = migrateLegacyRuleSet(route, "geosite", geosite.optString(j))
+                    if (tag != null) ruleSetTags.put(tag)
+                }
+                rule.remove("geosite")
+            }
+            val geoip = rule.optJSONArray("geoip")
+            if (geoip != null) {
+                var hasPrivate = false
+                var hasOtherGeoip = false
+                for (j in 0 until geoip.length()) {
+                    val value = geoip.optString(j)
+                    if (value.equals("private", ignoreCase = true)) {
+                        hasPrivate = true
+                        continue
                     }
+                    hasOtherGeoip = true
+                    val tag = migrateLegacyRuleSet(route, "geoip", value)
+                    if (tag != null) ruleSetTags.put(tag)
+                }
+                rule.remove("geoip")
+                if (hasPrivate && !hasOtherGeoip) {
+                    rule.put("ip_is_private", true)
+                } else if (hasPrivate) {
+                    extraPrivateRules.put(
+                        JSONObject().apply {
+                            put("ip_is_private", true)
+                            val outbound = rule.optString("outbound", "")
+                            if (outbound.isNotEmpty()) put("outbound", outbound)
+                            val action = rule.optString("action", "")
+                            if (action.isNotEmpty()) put("action", action)
+                        }
+                    )
                 }
             }
-            if (rule.has("geoip")) {
-                val gi = rule.optJSONArray("geoip")
-                if (gi != null) {
-                    for (j in 0 until gi.length()) {
-                        if (gi.optString(j) == "ru") {
-                            rule.remove("geoip")
-                            rule.put("rule_set", JSONArray().put("geoip-ru"))
-                        }
-                    }
-                }
+            if (ruleSetTags.length() > 0) {
+                val existing = rule.optJSONArray("rule_set") ?: JSONArray()
+                for (j in 0 until ruleSetTags.length()) existing.put(ruleSetTags.get(j))
+                rule.put("rule_set", existing)
             }
         }
-
-        val routeStr = route.toString()
-        if (routeStr.contains("geosite-ru") || routeStr.contains("geoip-ru")) {
-            val ruleSets =
-                route.optJSONArray("rule_set") ?: JSONArray().also { route.put("rule_set", it) }
-            val tags = mutableSetOf<String>()
-            for (i in 0 until ruleSets.length()) {
-                ruleSets.optJSONObject(i)?.optString("tag")?.let { tags.add(it) }
-            }
-
-            if (!tags.contains("geosite-ru")) {
-                Log.d("SingBoxFixer", "Adding missing geosite-ru rule_set definition")
-                ruleSets.put(
-                    JSONObject().apply {
-                        put("tag", "geosite-ru")
-                        put("type", "local")
-                        put("format", "binary")
-                        put("path", "geosite-ru.srs")
-                    }
-                )
-            }
-            if (!tags.contains("geoip-ru")) {
-                Log.d("SingBoxFixer", "Adding missing geoip-ru rule_set definition")
-                ruleSets.put(
-                    JSONObject().apply {
-                        put("tag", "geoip-ru")
-                        put("type", "local")
-                        put("format", "binary")
-                        put("path", "geoip-ru.srs")
-                    }
-                )
-            }
+        for (i in 0 until extraPrivateRules.length()) {
+            sanitizedRules.put(extraPrivateRules.opt(i))
         }
 
+        for (i in 0 until dnsRules.length()) {
+            val rule = dnsRules.optJSONObject(i) ?: continue
+            val geosite = rule.optJSONArray("geosite") ?: continue
+            val ruleSetTags = JSONArray()
+            for (j in 0 until geosite.length()) {
+                val tag = migrateLegacyRuleSet(route, "geosite", geosite.optString(j))
+                if (tag != null) ruleSetTags.put(tag)
+            }
+            rule.remove("geosite")
+            if (ruleSetTags.length() > 0) {
+                val existing = rule.optJSONArray("rule_set") ?: JSONArray()
+                for (j in 0 until ruleSetTags.length()) existing.put(ruleSetTags.get(j))
+                rule.put("rule_set", existing)
+            }
+        }
 
         return obj.toString(2).replace("\\/", "/")
     }
@@ -396,10 +415,19 @@ object SingBoxFixer {
         }
     }
 
+    private fun migrateLegacyRuleSet(route: JSONObject, kind: String, rawValue: String): String? {
+        val definition = LegacyRuleSetConverter.resolve(kind, rawValue) ?: return null
+        LegacyRuleSetConverter.ensureDefinition(route, definition)
+        Log.d("SingBoxFixer", "Migrated legacy $kind '$rawValue' to rule_set '${definition.tag}'")
+        return definition.tag
+    }
+
     private fun isIpAddress(host: String): Boolean {
         if (host.isEmpty()) return false
-        if (host.contains(":")) return true
+        if (host.count { it == ':' } >= 2) return true
         val parts = host.split(".")
-        return parts.size == 4 && parts.all { it.toIntOrNull() != null }
+        return parts.size == 4 && parts.all { part ->
+            part.toIntOrNull()?.let { it in 0..255 } == true
+        }
     }
 }

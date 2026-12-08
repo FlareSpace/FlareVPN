@@ -13,6 +13,8 @@ import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.unit.IntRect
 import androidx.compose.ui.unit.IntSize
+import kotlin.math.max
+import kotlin.math.min
 import kotlin.math.roundToInt
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -27,6 +29,8 @@ import androidx.compose.material3.ripple
 import androidx.compose.material3.Text
 import androidx.compose.animation.*
 import androidx.compose.animation.core.*
+import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -62,8 +66,6 @@ class TransformOriginHolder {
     var startScaleY: Float = 1f
     var startTranslationX: Float = 0f
     var startTranslationY: Float = 0f
-    var startRadiusXPx: Float = 0f
-    var startRadiusYPx: Float = 0f
 }
 
 class GlassMenuOverlayState {
@@ -104,42 +106,60 @@ fun FlareGlassMenu(
     modifier: Modifier = Modifier,
     touchOffset: androidx.compose.ui.geometry.Offset? = null,
     offset: IntOffset = IntOffset(0, 0),
-    alignment: Alignment = Alignment.TopStart,
-    expandFromAnchor: Boolean = false
+    alignment: Alignment = Alignment.TopStart
 ) {
     var shouldRenderPopup by remember { mutableStateOf(false) }
-    var anchorWidthPx by remember { mutableStateOf(0) }
+    var isClosing by remember { mutableStateOf(false) }
     var anchorHeightPx by remember { mutableStateOf(0) }
-    val animProgress = remember { Animatable(0f) }
+    var menuMeasured by remember { mutableStateOf(false) }
+    val widthProgress = remember { Animatable(0f) }
+    val heightProgress = remember { Animatable(0f) }
 
-    val isBottomAligned = alignment == Alignment.BottomStart ||
-        alignment == Alignment.BottomCenter ||
-        alignment == Alignment.BottomEnd
-    val expansionRequested = expandFromAnchor && !isBottomAligned
-    val useAnchorExpansion = expansionRequested && anchorHeightPx > 0
+    // A long-press menu grows out of the touch point, menus attached to a control morph out of that control
+    val anchorMorph = touchOffset == null
+    val morphReady = !anchorMorph || (anchorHeightPx > 0 && menuMeasured)
 
-    androidx.compose.runtime.LaunchedEffect(expanded, expansionRequested, anchorHeightPx) {
+    androidx.compose.runtime.LaunchedEffect(expanded, anchorMorph, anchorHeightPx, menuMeasured) {
         if (expanded) {
             shouldRenderPopup = true
-            if (expansionRequested && anchorHeightPx <= 0) return@LaunchedEffect
-            animProgress.animateTo(
-                targetValue = 1f,
-                animationSpec = tween(
-                    durationMillis = 240,
-                    easing = CubicBezierEasing(0.2f, 0f, 0f, 1f)
-                )
-            )
-        } else {
-            if (shouldRenderPopup) {
-                animProgress.animateTo(
-                    targetValue = 0f,
-                    animationSpec = tween(
-                        durationMillis = 170,
-                        easing = CubicBezierEasing(0.4f, 0f, 1f, 1f)
+            isClosing = false
+            if (!morphReady) return@LaunchedEffect
+            // The width leads, the height follows with its own spring, as the menu control stretches into the menu
+            coroutineScope {
+                launch {
+                    widthProgress.animateTo(
+                        targetValue = 1f,
+                        animationSpec = spring(dampingRatio = 0.78f, stiffness = 438f)
                     )
-                )
-                shouldRenderPopup = false
+                }
+                launch {
+                    delay(20)
+                    heightProgress.animateTo(
+                        targetValue = 1f,
+                        animationSpec = spring(dampingRatio = 0.80f, stiffness = 341f)
+                    )
+                }
             }
+        } else if (shouldRenderPopup) {
+            isClosing = true
+            coroutineScope {
+                launch {
+                    widthProgress.animateTo(
+                        targetValue = 0f,
+                        animationSpec = tween(170, easing = CubicBezierEasing(0.4f, 0f, 0.6f, 1f))
+                    )
+                }
+                launch {
+                    heightProgress.animateTo(
+                        targetValue = 0f,
+                        animationSpec = tween(200, easing = CubicBezierEasing(0.4f, 0f, 0.6f, 1f))
+                    )
+                }
+            }
+            shouldRenderPopup = false
+            isClosing = false
+            widthProgress.snapTo(0f)
+            heightProgress.snapTo(0f)
         }
     }
 
@@ -153,19 +173,18 @@ fun FlareGlassMenu(
                 .size(0.dp)
                 .onGloballyPositioned { coords ->
                     val parent = coords.parentLayoutCoordinates ?: return@onGloballyPositioned
-                    val b = parent.boundsInWindow()
+                    val bounds = parent.boundsInWindow()
                     val rect = IntRect(
-                        left = b.left.roundToInt(),
-                        top = b.top.roundToInt(),
-                        right = b.right.roundToInt(),
-                        bottom = b.bottom.roundToInt()
+                        left = bounds.left.roundToInt(),
+                        top = bounds.top.roundToInt(),
+                        right = bounds.right.roundToInt(),
+                        bottom = bounds.bottom.roundToInt()
                     )
                     if (anchorBoundsInWindow != rect) {
                         anchorBoundsInWindow = rect
                     }
-                    if (expansionRequested) {
-                        if (anchorWidthPx != rect.width) anchorWidthPx = rect.width
-                        if (anchorHeightPx != rect.height) anchorHeightPx = rect.height
+                    if (anchorMorph && anchorHeightPx != rect.height) {
+                        anchorHeightPx = rect.height
                     }
                 }
         )
@@ -192,8 +211,10 @@ fun FlareGlassMenu(
                         )
                 ) {
                     val anchorWindow = anchorBoundsInWindow
-                    val isReady = anchorWindow != null && popupContentSize != IntSize.Zero && overlaySize != IntSize.Zero
-                    val computedOffset = if (anchorWindow != null && popupContentSize != IntSize.Zero && overlaySize != IntSize.Zero) {
+                    val isReady = anchorWindow != null &&
+                        popupContentSize != IntSize.Zero &&
+                        overlaySize != IntSize.Zero
+                    val computedOffset = if (isReady) {
                         val localAnchor = IntRect(
                             left = anchorWindow.left - overlayOrigin.x,
                             top = anchorWindow.top - overlayOrigin.y,
@@ -208,7 +229,9 @@ fun FlareGlassMenu(
                             offset = offset,
                             alignment = alignment,
                             margin = with(density) { 16.dp.roundToPx() },
-                            expansionRequested = expansionRequested,
+                            anchorMorph = anchorMorph,
+                            maxStartWidth = with(density) { 64.dp.roundToPx() },
+                            maxStartHeight = with(density) { 56.dp.roundToPx() },
                             originHolder = originHolder
                         )
                     } else {
@@ -219,21 +242,20 @@ fun FlareGlassMenu(
                         items = items,
                         hazeState = hazeState,
                         modifier = modifier,
-                        animProgress = animProgress.value,
-                        useAnchorExpansion = useAnchorExpansion,
-                        expansionRequested = expansionRequested,
-                        anchorHeightPx = anchorHeightPx,
+                        widthProgress = widthProgress.value,
+                        heightProgress = heightProgress.value,
+                        anchorMorph = anchorMorph,
+                        anchorReady = isReady,
+                        isClosing = isClosing,
                         originHolder = originHolder,
-                        isVisibleReady = isReady,
                         onDismissRequest = onDismissRequest,
-                        outerModifier = Modifier
-                            .offset { computedOffset }
-                            .onSizeChanged { popupContentSize = it }
-                            .clickable(
-                                interactionSource = remember { MutableInteractionSource() },
-                                indication = null,
-                                onClick = {}
-                            )
+                        fullBleed = anchorMorph,
+                        menuOffset = if (anchorMorph) computedOffset else IntOffset.Zero,
+                        onMenuSizeChanged = {
+                            popupContentSize = it
+                            menuMeasured = true
+                        },
+                        outerModifier = if (anchorMorph) Modifier else Modifier.offset { computedOffset }
                     )
                 }
             }
@@ -249,7 +271,7 @@ fun FlareGlassMenu(
         val density = androidx.compose.ui.platform.LocalDensity.current
         val originHolder = remember { TransformOriginHolder() }
 
-        val positionProvider = remember(touchOffset, offset, alignment, density, expansionRequested) {
+        val positionProvider = remember(touchOffset, offset, alignment, density, anchorMorph) {
             object : androidx.compose.ui.window.PopupPositionProvider {
                 override fun calculatePosition(
                     anchorBounds: androidx.compose.ui.unit.IntRect,
@@ -257,9 +279,8 @@ fun FlareGlassMenu(
                     layoutDirection: androidx.compose.ui.unit.LayoutDirection,
                     popupContentSize: androidx.compose.ui.unit.IntSize
                 ): androidx.compose.ui.unit.IntOffset {
-                    if (expansionRequested) {
-                        if (anchorWidthPx != anchorBounds.width) anchorWidthPx = anchorBounds.width
-                        if (anchorHeightPx != anchorBounds.height) anchorHeightPx = anchorBounds.height
+                    if (anchorMorph && anchorHeightPx != anchorBounds.height) {
+                        anchorHeightPx = anchorBounds.height
                     }
                     return computeGlassMenuOffset(
                         anchorBounds = anchorBounds,
@@ -269,7 +290,9 @@ fun FlareGlassMenu(
                         offset = offset,
                         alignment = alignment,
                         margin = with(density) { 16.dp.roundToPx() },
-                        expansionRequested = expansionRequested,
+                        anchorMorph = anchorMorph,
+                        maxStartWidth = with(density) { 64.dp.roundToPx() },
+                        maxStartHeight = with(density) { 56.dp.roundToPx() },
                         originHolder = originHolder
                     )
                 }
@@ -288,13 +311,16 @@ fun FlareGlassMenu(
                 items = items,
                 hazeState = hazeState,
                 modifier = modifier,
-                animProgress = animProgress.value,
-                useAnchorExpansion = useAnchorExpansion,
-                expansionRequested = expansionRequested,
-                anchorHeightPx = anchorHeightPx,
+                widthProgress = widthProgress.value,
+                heightProgress = heightProgress.value,
+                anchorMorph = anchorMorph,
+                anchorReady = morphReady,
+                isClosing = isClosing,
                 originHolder = originHolder,
-                isVisibleReady = true,
-                onDismissRequest = onDismissRequest
+                onDismissRequest = onDismissRequest,
+                fullBleed = false,
+                menuOffset = IntOffset.Zero,
+                onMenuSizeChanged = { menuMeasured = true }
             )
         }
     }
@@ -308,11 +334,14 @@ private fun computeGlassMenuOffset(
     offset: IntOffset,
     alignment: Alignment,
     margin: Int,
-    expansionRequested: Boolean,
+    anchorMorph: Boolean,
+    maxStartWidth: Int,
+    maxStartHeight: Int,
     originHolder: TransformOriginHolder
 ): IntOffset {
     val isLeftShifted: Boolean
     val isUpShifted: Boolean
+    val isCentered = alignment == Alignment.TopCenter || alignment == Alignment.BottomCenter
     var x: Int
     var y: Int
 
@@ -329,18 +358,17 @@ private fun computeGlassMenuOffset(
         isLeftShifted = alignment == Alignment.TopEnd || alignment == Alignment.CenterEnd || alignment == Alignment.BottomEnd
         isUpShifted = alignment == Alignment.BottomStart || alignment == Alignment.BottomCenter || alignment == Alignment.BottomEnd
 
-        x = if (isLeftShifted) {
-            anchorBounds.right - popupContentSize.width
-        } else {
-            anchorBounds.left
+        x = when {
+            isCentered -> anchorBounds.center.x - popupContentSize.width / 2
+            isLeftShifted -> anchorBounds.right - popupContentSize.width
+            else -> anchorBounds.left
         }
 
         y = if (isUpShifted) {
             anchorBounds.top - popupContentSize.height
-        } else if (expansionRequested) {
-            anchorBounds.top
         } else {
-            anchorBounds.bottom
+            // The menu grows out of the control: its top edge stays on the control's top
+            anchorBounds.top
         }
 
         x += offset.x
@@ -350,25 +378,37 @@ private fun computeGlassMenuOffset(
     x = x.coerceIn(margin, (windowSize.width - popupContentSize.width - margin).coerceAtLeast(margin))
     y = y.coerceIn(margin, (windowSize.height - popupContentSize.height - margin).coerceAtLeast(margin))
 
-    originHolder.pivotX = if (isLeftShifted) 1f else 0f
+    originHolder.pivotX = when {
+        isCentered -> 0.5f
+        isLeftShifted -> 1f
+        else -> 0f
+    }
     originHolder.pivotY = if (isUpShifted) 1f else 0f
 
-    if (expansionRequested) {
+    if (anchorMorph) {
         val menuWidth = popupContentSize.width.coerceAtLeast(1)
         val menuHeight = popupContentSize.height.coerceAtLeast(1)
-        val startScaleX = (anchorBounds.width.toFloat() / menuWidth).coerceIn(0.05f, 1f)
-        val startScaleY = (anchorBounds.height.toFloat() / menuHeight).coerceIn(0.05f, 1f)
-
-        originHolder.startScaleX = startScaleX
-        originHolder.startScaleY = startScaleY
-        originHolder.startRadiusXPx = (anchorBounds.width / 2f)
-        originHolder.startRadiusYPx = (anchorBounds.height / 2f)
-
-        originHolder.startTranslationX = anchorBounds.left - x.toFloat()
-        originHolder.startTranslationY = anchorBounds.top - y.toFloat()
+        // Wide anchors (rows, fields) morph from the control-sized corner instead of the whole row
+        val startWidth = anchorBounds.width.coerceAtMost(maxStartWidth).coerceAtLeast(1)
+        val startHeight = anchorBounds.height.coerceAtMost(maxStartHeight).coerceAtLeast(1)
+        val startLeft = when {
+            isCentered -> anchorBounds.center.x - startWidth / 2
+            isLeftShifted -> anchorBounds.right - startWidth
+            else -> anchorBounds.left
+        }
+        val startTop = if (isUpShifted) anchorBounds.bottom - startHeight else anchorBounds.top
+        originHolder.startScaleX = (startWidth.toFloat() / menuWidth).coerceIn(0.05f, 1f)
+        originHolder.startScaleY = (startHeight.toFloat() / menuHeight).coerceIn(0.05f, 1f)
+        originHolder.startTranslationX = startLeft - x.toFloat()
+        originHolder.startTranslationY = startTop - y.toFloat()
     }
 
     return IntOffset(x, y)
+}
+
+private fun smoothstep(from: Float, to: Float, value: Float): Float {
+    val t = ((value - from) / (to - from)).coerceIn(0f, 1f)
+    return t * t * (3f - 2f * t)
 }
 
 @Composable
@@ -376,129 +416,194 @@ private fun FlareGlassMenuSurface(
     items: List<GlassUtils.MenuItem>,
     hazeState: HazeState?,
     modifier: Modifier,
-    animProgress: Float,
-    useAnchorExpansion: Boolean,
-    expansionRequested: Boolean,
-    anchorHeightPx: Int,
+    widthProgress: Float,
+    heightProgress: Float,
+    anchorMorph: Boolean,
+    anchorReady: Boolean,
+    isClosing: Boolean,
     originHolder: TransformOriginHolder,
-    isVisibleReady: Boolean,
     onDismissRequest: () -> Unit,
+    fullBleed: Boolean,
+    menuOffset: IntOffset,
+    onMenuSizeChanged: (IntSize) -> Unit,
     outerModifier: Modifier = Modifier
 ) {
     val density = androidx.compose.ui.platform.LocalDensity.current
     val isDark = FlareTheme.colors.isDark
-    val progress = animProgress.coerceIn(0f, 1f)
-    val alpha = when {
-        !isVisibleReady -> 0f
-        expansionRequested && anchorHeightPx <= 0 -> 0f
-        useAnchorExpansion -> 1f
-        else -> progress
-    }
-    val contentAlpha = if (useAnchorExpansion) {
-        ((progress - 0.25f) / 0.75f).coerceIn(0f, 1f)
+    val pw = widthProgress.coerceAtLeast(0f)
+    val ph = heightProgress.coerceAtLeast(0f)
+    val reveal = max(pw, ph).coerceIn(0f, 1f)
+    val endRadiusPx = with(density) { 16.dp.toPx() }
+
+    var menuSize by remember { mutableStateOf(IntSize.Zero) }
+    val menuW = menuSize.width.toFloat()
+    val menuH = menuSize.height.toFloat()
+    val endLeft = menuOffset.x.toFloat()
+    val endTop = menuOffset.y.toFloat()
+    val endRight = endLeft + menuW
+    val endBottom = endTop + menuH
+
+    val startW = menuW * originHolder.startScaleX
+    val startH = menuH * originHolder.startScaleY
+    val startLeft = endLeft + originHolder.startTranslationX
+    val startTop = endTop + originHolder.startTranslationY
+    val startRight = startLeft + startW
+    val startBottom = startTop + startH
+
+    val uniformScale = 0.3f + 0.7f * pw.coerceIn(0f, 1f)
+    val shapeLeft: Float
+    val shapeTop: Float
+    val shapeRight: Float
+    val shapeBottom: Float
+    if (anchorMorph) {
+        shapeLeft = lerp(startLeft, endLeft, pw)
+        shapeTop = lerp(startTop, endTop, ph)
+        shapeRight = lerp(startRight, endRight, pw)
+        shapeBottom = lerp(startBottom, endBottom, ph)
     } else {
-        1f
+        val scaledW = menuW * uniformScale
+        val scaledH = menuH * uniformScale
+        shapeLeft = endLeft + (menuW - scaledW) * originHolder.pivotX
+        shapeTop = endTop + (menuH - scaledH) * originHolder.pivotY
+        shapeRight = shapeLeft + scaledW
+        shapeBottom = shapeTop + scaledH
+    }
+    val shapeW = shapeRight - shapeLeft
+    val shapeH = shapeBottom - shapeTop
+
+    // The rows ride the growing shape from the side it is attached to, as in Telegram's button-to-menu morph
+    val contentScale = if (anchorMorph && menuW > 0f) (shapeW / menuW).coerceAtLeast(0.3f) else 1f
+    val contentTranslationX = when {
+        !anchorMorph -> 0f
+        originHolder.pivotX == 0.5f -> (shapeLeft + shapeRight) / 2f - (endLeft + endRight) / 2f
+        originHolder.pivotX > 0.5f -> shapeRight - endRight
+        else -> shapeLeft - endLeft
+    }
+    val contentTranslationY = if (anchorMorph) shapeTop - endTop else 0f
+    val contentAlpha = when {
+        !anchorReady -> 0f
+        !anchorMorph -> pw.coerceIn(0f, 1f)
+        isClosing -> smoothstep(0.5f, 0.95f, reveal)
+        else -> smoothstep(0.25f, 0.75f, reveal)
     }
 
-    val endRadiusPx = with(density) { 16.dp.toPx() }
-    val clipShape = remember(progress, useAnchorExpansion, originHolder.pivotX, originHolder.pivotY, originHolder.startScaleX, originHolder.startScaleY, originHolder.startTranslationX, originHolder.startTranslationY, originHolder.startRadiusXPx, originHolder.startRadiusYPx, endRadiusPx) {
-        GenericShape { size, _ ->
-            val w = size.width
-            val h = size.height
-            val left: Float
-            val top: Float
-            val right: Float
-            val bottom: Float
-            val rx: Float
-            val ry: Float
-            if (useAnchorExpansion) {
-                val startW = w * originHolder.startScaleX
-                val startH = h * originHolder.startScaleY
-                val curW = lerp(startW, w, progress)
-                val curH = lerp(startH, h, progress)
-                left = lerp(originHolder.startTranslationX, 0f, progress).coerceIn(0f, w)
-                top = lerp(originHolder.startTranslationY, 0f, progress).coerceIn(0f, h)
-                right = (left + curW).coerceIn(left, w)
-                bottom = (top + curH).coerceIn(top, h)
-                rx = lerp(originHolder.startRadiusXPx, endRadiusPx, progress)
-                ry = lerp(originHolder.startRadiusYPx, endRadiusPx, progress)
-            } else {
-                val scale = 0.3f + 0.7f * progress
-                val curW = w * scale
-                val curH = h * scale
-                val pivotX = w * originHolder.pivotX
-                val pivotY = h * originHolder.pivotY
-                left = (pivotX - curW * originHolder.pivotX).coerceIn(0f, w)
-                top = (pivotY - curH * originHolder.pivotY).coerceIn(0f, h)
-                right = (left + curW).coerceIn(left, w)
-                bottom = (top + curH).coerceIn(top, h)
-                rx = endRadiusPx
-                ry = endRadiusPx
-            }
+    val radius = if (anchorMorph) {
+        lerp(startH / 2f, endRadiusPx, ph.coerceIn(0f, 1f))
+            .coerceAtMost(min(shapeW, shapeH).coerceAtLeast(0f) / 2f)
+    } else {
+        endRadiusPx
+    }
+    val glassRadiusDp = radius / density.density
+    // The menu's glass fades in over the control during the first part of the morph
+    val glassAlpha = if (anchorMorph) (reveal / 0.25f).coerceIn(0f, 1f) else reveal
+
+    val clipShape = remember(shapeLeft, shapeTop, shapeRight, shapeBottom, radius) {
+        GenericShape { _, _ ->
             addRoundRect(
                 RoundRect(
-                    left = left,
-                    top = top,
-                    right = right,
-                    bottom = bottom,
-                    cornerRadius = CornerRadius(rx, ry)
+                    left = shapeLeft,
+                    top = shapeTop,
+                    right = shapeRight,
+                    bottom = shapeBottom,
+                    cornerRadius = CornerRadius(radius, radius)
                 )
             )
         }
     }
 
     Box(
-        modifier = outerModifier
-            .width(160.dp)
-            .then(modifier)
+        modifier = (if (fullBleed) Modifier.fillMaxSize() else Modifier.width(160.dp).then(modifier))
+            .then(outerModifier)
             .graphicsLayer {
-                this.alpha = alpha
-                this.clip = true
-                this.shape = clipShape
+                alpha = if (anchorReady) 1f else 0f
+                clip = true
+                shape = clipShape
             }
     ) {
+        if (shapeW > 0f && shapeH > 0f) {
+            Box(
+                modifier = Modifier
+                    .offset { IntOffset(shapeLeft.roundToInt(), shapeTop.roundToInt()) }
+                    .size(with(density) { shapeW.toDp() }, with(density) { shapeH.toDp() })
+                    .graphicsLayer { alpha = glassAlpha }
+                    .flareGlass(
+                        isDark = isDark,
+                        radius = glassRadiusDp,
+                        intensity = 1.6f,
+                        index = 1.5f,
+                        glassHeight = 0.1f,
+                        hasOutline = true,
+                        outlineThickness = 2.0f
+                    )
+                    .let {
+                        if (hazeState != null) {
+                            it.background(if (FlareTheme.effects.isBlurEnabled) Color.Transparent else FlareTheme.colors.bgItem.copy(alpha = 0.95f))
+                                .let { m ->
+                                    if (FlareTheme.effects.isBlurEnabled) {
+                                        m.hazeBlur(
+                                            input = HazeInput.Sources(hazeState),
+                                            style = HazeBlurStyle { blurRadius(5.dp) }
+                                        )
+                                    } else m
+                                }
+                        } else {
+                            it.background(
+                                if (isDark) Color(0x661A1C1E) else Color(0x99FFFFFF)
+                            )
+                        }
+                    }
+            )
+        }
+
         Box(
             modifier = Modifier
-                .matchParentSize()
-                .flareGlass(
-                    isDark = isDark,
-                    radius = 16f,
-                    intensity = 1.6f,
-                    index = 1.5f,
-                    glassHeight = 0.1f,
-                    hasOutline = true,
-                    outlineThickness = 2.0f
-                )
-                .let {
-                    if (hazeState != null) {
-                        it.background(if (FlareTheme.effects.isBlurEnabled) Color.Transparent else FlareTheme.colors.bgItem.copy(alpha = 0.95f))
-                            .let { m ->
-                                if (FlareTheme.effects.isBlurEnabled) {
-                                    m.hazeBlur(
-                                        input = HazeInput.Sources(hazeState),
-                                        style = HazeBlurStyle { blurRadius(5.dp) }
-                                    )
-                                } else m
-                            }
+                .then(
+                    if (fullBleed) {
+                        Modifier
+                            .offset { menuOffset }
+                            .width(160.dp)
+                            .then(modifier)
                     } else {
-                        it.background(
-                            if (isDark) Color(0x661A1C1E) else Color(0x99FFFFFF)
+                        Modifier.fillMaxWidth()
+                    }
+                )
+                .onSizeChanged {
+                    if (menuSize != it) {
+                        menuSize = it
+                        onMenuSizeChanged(it)
+                    }
+                }
+                .graphicsLayer {
+                    alpha = contentAlpha
+                    if (anchorMorph) {
+                        translationX = contentTranslationX
+                        translationY = contentTranslationY
+                        scaleX = contentScale
+                        scaleY = contentScale
+                        transformOrigin = TransformOrigin(
+                            originHolder.pivotX,
+                            0f
                         )
                     }
                 }
-        )
-
-        FlareGlassMenuContent(
-            items = items,
-            onItemClick = {
-                it.onClick()
-                onDismissRequest()
-            },
-            modifier = Modifier.graphicsLayer { this.alpha = contentAlpha }
-        )
+                .clickable(
+                    interactionSource = remember { MutableInteractionSource() },
+                    indication = null,
+                    onClick = {}
+                )
+        ) {
+            FlareGlassMenuContent(
+                items = items,
+                onItemClick = {
+                    if (!isClosing) {
+                        it.onClick()
+                        onDismissRequest()
+                    }
+                }
+            )
+        }
     }
 }
-
 
 @Composable
 fun FlareGlassMenuContent(

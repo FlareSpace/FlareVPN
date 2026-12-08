@@ -101,7 +101,7 @@ class FlareVpnService : VpnService() {
                         }
                         try {
                             startService(intent)
-                        } catch (e: IllegalStateException) {
+                        } catch (e: Exception) {
                             Log.e(TAG, "onRestartVpn: startService failed: ${e.message}")
                         }
                     } catch (e: Exception) {
@@ -200,8 +200,11 @@ class FlareVpnService : VpnService() {
     private suspend fun startVpnInternal(configJson: String, startId: Int) {
         isDeinitialized = false
         val notification = buildNotification()
-        val manager = getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
-        manager.notify(NOTIF_ID, notification)
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
+            startForeground(NOTIF_ID, notification, ServiceInfo.FOREGROUND_SERVICE_TYPE_SYSTEM_EXEMPTED)
+        } else {
+            startForeground(NOTIF_ID, notification)
+        }
 
         try {
             GeoFileManager.ensureGeoFiles(this)
@@ -327,6 +330,7 @@ class FlareVpnService : VpnService() {
         statsJob?.cancel()
         backgroundManager.stopMonitoring()
         val manager = getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
+        stopForeground(STOP_FOREGROUND_REMOVE)
         manager.cancel(NOTIF_ID)
         
         kotlinx.coroutines.withContext(kotlinx.coroutines.NonCancellable) {
@@ -361,6 +365,7 @@ class FlareVpnService : VpnService() {
         backgroundManager.stopMonitoring()
         broadcastState(false, error = true, permissionRequired = permissionRequired, errorMessage = errorMessage)
         val manager = getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
+        stopForeground(STOP_FOREGROUND_REMOVE)
         manager.cancel(NOTIF_ID)
         kotlinx.coroutines.withContext(kotlinx.coroutines.NonCancellable) {
             SingBoxManager.stop()

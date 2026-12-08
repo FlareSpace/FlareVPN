@@ -532,7 +532,7 @@ object ClipboardParser {
         })
 
         sb.put("route", JSONObject().apply {
-            put("auto_detect_interface", false)
+            put("auto_detect_interface", true)
             put("final", "proxy")
             put("rules", JSONArray().apply {
                 put(JSONObject().apply { put("protocol", "dns"); put("action", "hijack-dns") })
@@ -637,7 +637,7 @@ object ClipboardParser {
         })
 
         sb.put("route", JSONObject().apply {
-            put("auto_detect_interface", false)
+            put("auto_detect_interface", true)
             put("final", "proxy")
             put("rules", JSONArray().apply {
                 put(JSONObject().apply { put("protocol", "dns"); put("action", "hijack-dns") })

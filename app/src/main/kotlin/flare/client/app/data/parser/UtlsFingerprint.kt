@@ -2,7 +2,14 @@ package flare.client.app.data.parser
 
 import java.util.Locale
 
-
+/**
+ * Normalizes uTLS fingerprint names coming from third-party configs.
+ *
+ * Some generators export the raw uTLS ClientHelloID names (for example
+ * "helloedge_106" or "hellofirefox_120") instead of the short names
+ * understood by sing-box. sing-box rejects anything outside its small
+ * supported list, so map such values back to a supported fingerprint.
+ */
 object UtlsFingerprint {
 
     private val supported = listOf(
@@ -36,7 +43,7 @@ object UtlsFingerprint {
             }
         }
 
-        
+        // Last resort: names like "edge106" / "firefox120" without a separator.
         for (fingerprint in supported) {
             if (candidate.startsWith(fingerprint)) {
                 return fingerprint

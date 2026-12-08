@@ -62,14 +62,12 @@ import androidx.compose.runtime.derivedStateOf
 import dev.chrisbanes.haze.HazeInput
 import dev.chrisbanes.haze.blur.HazeBlurStyle
 import dev.chrisbanes.haze.blur.hazeBlur
+import dev.chrisbanes.haze.glass.ContinuousRoundedCornerShape
 import flare.client.app.R
 import kotlinx.coroutines.launch
 import kotlin.math.abs
 import android.os.Build
 import flare.client.app.ui.theme.FlareTheme
-import androidx.compose.ui.graphics.Path
-import androidx.compose.ui.graphics.drawscope.clipPath
-import androidx.compose.ui.geometry.Offset
 
 
 tailrec fun android.content.Context.findActivity(): android.app.Activity? = when (this) {
@@ -80,7 +78,7 @@ tailrec fun android.content.Context.findActivity(): android.app.Activity? = when
 
 fun Modifier.bottomNavSoftShadow(
     isDark: Boolean,
-    cornersRadius: androidx.compose.ui.unit.Dp = 28.dp
+    cornersRadius: androidx.compose.ui.unit.Dp = 26.dp
 ): Modifier {
     if (isDark) return this
     return this.drawBehind {
@@ -136,6 +134,27 @@ fun Modifier.bottomNavSoftShadow(
 
 
 
+private val NavPanelHeight = 56.dp
+private val NavPanelCorner = 26.dp
+
+private fun navPanelRimBrush(isDark: Boolean): Brush = Brush.verticalGradient(
+    colorStops = if (isDark) {
+        arrayOf(
+            0f to Color.White.copy(alpha = 0.12f),
+            0.3f to Color.White.copy(alpha = 0.05f),
+            0.7f to Color.White.copy(alpha = 0.04f),
+            1f to Color.White.copy(alpha = 0.08f)
+        )
+    } else {
+        arrayOf(
+            0f to Color.White.copy(alpha = 0.4f),
+            0.3f to Color.White.copy(alpha = 0.16f),
+            0.7f to Color.White.copy(alpha = 0.12f),
+            1f to Color.White.copy(alpha = 0.18f)
+        )
+    }
+)
+
 @Composable
 fun FlareBottomNav(
     selectedIndex: Int,
@@ -153,6 +172,9 @@ fun FlareBottomNav(
     val density = LocalDensity.current
     val context = LocalContext.current
     val isDarkTheme = FlareTheme.colors.isDark
+    val isBlurEnabled = FlareTheme.effects.isBlurEnabled
+    val haze = hazeState
+    val panelShape = remember { ContinuousRoundedCornerShape(NavPanelCorner) }
     
     
     var isReady by remember { mutableStateOf(false) }
@@ -215,7 +237,7 @@ fun FlareBottomNav(
     BoxWithConstraints(
         modifier = modifier
             .fillMaxWidth()
-            .height(100.dp) 
+            .height(96.dp)
             .graphicsLayer {
                 val visScale = 0.3f + 0.7f * visibilityProgress
                 val totalScale = visScale * expandScale
@@ -227,7 +249,7 @@ fun FlareBottomNav(
         contentAlignment = Alignment.BottomCenter
     ) {
         val dpValue = density.density
-        val minWpx = 64f * dpValue
+        val minWpx = 56f * dpValue
         
         
         val fullWidthDp = maxWidth - 40.dp
@@ -257,63 +279,51 @@ fun FlareBottomNav(
                 .align(Alignment.BottomCenter)
                 .padding(bottom = 2.dp)
                 .width(currentWidthDp)
-                .height(60.dp)
+                .height(NavPanelHeight)
                 .graphicsLayer {
                     scaleX = panelScale
                     scaleY = panelScale * stretchScaleY
                 }
-                .bottomNavSoftShadow(isDarkTheme),
+                .bottomNavSoftShadow(isDarkTheme, cornersRadius = NavPanelCorner),
             contentAlignment = Alignment.Center
         ) {
             Box(
                 modifier = Modifier
                     .matchParentSize()
                     .border(
-                        width = if (isDarkTheme) 0.5.dp else 1.dp,
-                        brush = if (isDarkTheme) {
-                            Brush.verticalGradient(
-                                colors = listOf(
-                                    Color.White.copy(alpha = 0.15f),
-                                    Color.Transparent
-                                )
-                            )
-                        } else {
-                            Brush.verticalGradient(
-                                colors = listOf(
-                                    Color.White.copy(alpha = 0.65f),
-                                    Color(0x09000000)
-                                )
-                            )
-                        },
-                        shape = androidx.compose.foundation.shape.RoundedCornerShape(28.dp)
+                        width = 0.5.dp,
+                        brush = navPanelRimBrush(isDarkTheme),
+                        shape = panelShape
                     )
                     .flareGlass(
                         isDark = isDarkTheme,
-                        radius = 28f,
+                        radius = 26f,
                         intensity = 1.6f,
                         index = 1.5f,
                         glassHeight = 0.5f,
                         thickness = 5f,
-                        hasOutline = false
-                      )
-                    .let {
-                        if (hazeState != null) {
-                            it.background(if (flare.client.app.ui.theme.FlareTheme.effects.isBlurEnabled) androidx.compose.ui.graphics.Color.Transparent else flare.client.app.ui.theme.FlareTheme.colors.bgItem.copy(alpha = 0.95f))
-                                .let { modifier ->
-                                    if (flare.client.app.ui.theme.FlareTheme.effects.isBlurEnabled) {
-                                        modifier.hazeBlur(
-                                            input = HazeInput.Sources(hazeState),
-                                            style = HazeBlurStyle { blurRadius(3.dp) }
-                                        )
-                                    } else modifier
-                                }
+                        hasOutline = false,
+                        rimIntensity = 0.2f
+                    )
+                    .then(
+                        if (isBlurEnabled && haze != null) {
+                            Modifier
+                                .background(Color.Transparent)
+                                .hazeBlur(
+                                    input = HazeInput.Sources(haze),
+                                    style = HazeBlurStyle { blurRadius(3.dp) }
+                                )
                         } else {
-                            it.background(
-                                color = flare.client.app.ui.theme.FlareTheme.colors.bgNavBar,
-                                shape = androidx.compose.foundation.shape.RoundedCornerShape(28.dp)
+                            Modifier.background(
+                                color = if (haze != null) {
+                                    FlareTheme.colors.bgItem.copy(alpha = 0.95f)
+                                } else {
+                                    FlareTheme.colors.bgNavBar
+                                },
+                                shape = panelShape
                             )
                         }
-                    }
+                    )
             )
 
             
@@ -344,7 +354,7 @@ fun FlareBottomNav(
                 modifier = Modifier
                     .align(Alignment.BottomCenter)
                     .padding(bottom = 2.dp)
-                    .size(60.dp)
+                    .size(NavPanelHeight)
                     .graphicsLayer { 
                         alpha = arrowAlpha
                         scaleX = arrowScale
@@ -374,8 +384,8 @@ fun FlareBottomNav(
                     contentDescription = null,
                     tint = FlareTheme.colors.navIconTint,
                     modifier = Modifier
-                        .size(60.dp)
-                        .padding(16.dp)
+                        .size(NavPanelHeight)
+                        .padding(15.dp)
                 )
             }
         }
@@ -402,9 +412,11 @@ private fun LiquidPillCanvas(
     var containerWidthPx  by remember { mutableStateOf(0f) }
     var containerHeightPx by remember { mutableStateOf(0f) }
 
-    val pillHeight by derivedStateOf {
-        if (containerHeightPx > 0f) containerHeightPx - 10f * dp
-        else 46f * dp
+    val pillHeight by remember(dp) {
+        derivedStateOf {
+            if (containerHeightPx > 0f) containerHeightPx - 8f * dp
+            else 48f * dp
+        }
     }
 
     val leftFrac  = remember { Animatable(selectedIndex / 3f) }
@@ -467,7 +479,6 @@ private fun LiquidPillCanvas(
 
     val glowAlpha = remember { Animatable(0f) }
     val expansion = remember { Animatable(0f) }
-    val dragGlowAlpha = remember { Animatable(0f) }
 
     val latestOnTabSelected  = rememberUpdatedState(onTabSelected)
     val latestOnDoubleTap    = rememberUpdatedState(onDoubleTapPill)
@@ -487,7 +498,7 @@ private fun LiquidPillCanvas(
                 awaitEachGesture {
                     val down   = awaitFirstDown(requireUnconsumed = false)
                     val cw = containerWidthPx
-                      if (cw <= 0f) return@awaitEachGesture
+                    if (cw <= 0f) return@awaitEachGesture
 
                     val startX = down.position.x
 
@@ -520,9 +531,6 @@ private fun LiquidPillCanvas(
 
                         if (!dragIntercepted && abs(delta) > dragThreshold && onPill) {
                             dragIntercepted = true
-                            scope.launch {
-                                dragGlowAlpha.animateTo(1f, tween(150))
-                            }
                         }
 
                         if (dragIntercepted) {
@@ -555,7 +563,6 @@ private fun LiquidPillCanvas(
                         }
                         onPillPressed(false)
                         scope.launch {
-                            launch { dragGlowAlpha.animateTo(0f, tween(250)) }
                             val spec = spring<Float>(
                                 dampingRatio = 0.6f,
                                 stiffness = Spring.StiffnessMediumLow
@@ -577,9 +584,6 @@ private fun LiquidPillCanvas(
                         latestOnTabSelected.value(newTab)
                     } else {
                         onPillPressed(false)
-                        scope.launch {
-                            dragGlowAlpha.animateTo(0f, tween(150))
-                        }
                         val now = System.currentTimeMillis()
                         if (touchedTab == 1 && latestSelectedIndex.value == 1 && now - lastTapMs < 350L) {
                             lastTapMs = 0L
@@ -684,76 +688,6 @@ private fun LiquidPillCanvas(
             }
 
             
-            val glowAlphaVal = dragGlowAlpha.value
-            if (glowAlphaVal > 0.01f) {
-                val curLeft = leftFrac.value * cw + pad
-                val curRight = rightFrac.value * cw - pad
-                val centerX = (curLeft + curRight) / 2f
-                val rawWidth = curRight - curLeft
-                val halfW = rawWidth * 0.47f
-                val halfH = (pillHeight / 2f) + (expansion.value * dp)
-                val rect = Rect(centerX - halfW, cy - halfH, centerX + halfW, cy + halfH)
-                drawIntoCanvas { canvas ->
-                    val panelPath = Path().apply {
-                        addRoundRect(
-                            androidx.compose.ui.geometry.RoundRect(
-                                rect = Rect(0f, 0f, size.width, size.height),
-                                cornerRadius = androidx.compose.ui.geometry.CornerRadius(28.dp.toPx(), 28.dp.toPx())
-                            )
-                        )
-                    }
-                    clipPath(panelPath) {
-                        if (rect.width > 0.1f) {
-                            val glareWidth = rect.width * 1.5f
-                            val glareHeight = 3.dp.toPx()
-                            val glareColor = Color.White.copy(alpha = 0.9f * glowAlphaVal)
-                            val glareAccentTop = accentStart.copy(alpha = 0.6f * glowAlphaVal)
-                            val glareAccentBottom = accentEnd.copy(alpha = 0.6f * glowAlphaVal)
-
-                            drawOval(
-                                brush = Brush.horizontalGradient(
-                                    colors = listOf(Color.Transparent, glareAccentTop, Color.Transparent),
-                                    startX = centerX - glareWidth / 2,
-                                    endX = centerX + glareWidth / 2
-                                ),
-                                topLeft = Offset(centerX - glareWidth / 2, -glareHeight),
-                                size = androidx.compose.ui.geometry.Size(glareWidth, glareHeight * 2)
-                            )
-                            
-                            drawOval(
-                                brush = Brush.horizontalGradient(
-                                    colors = listOf(Color.Transparent, glareColor, Color.Transparent),
-                                    startX = centerX - glareWidth / 4,
-                                    endX = centerX + glareWidth / 4
-                                ),
-                                topLeft = Offset(centerX - glareWidth / 4, -glareHeight / 2),
-                                size = androidx.compose.ui.geometry.Size(glareWidth / 2, glareHeight)
-                            )
-
-                            drawOval(
-                                brush = Brush.horizontalGradient(
-                                    colors = listOf(Color.Transparent, glareAccentBottom, Color.Transparent),
-                                    startX = centerX - glareWidth / 2,
-                                    endX = centerX + glareWidth / 2
-                                ),
-                                topLeft = Offset(centerX - glareWidth / 2, size.height - glareHeight),
-                                size = androidx.compose.ui.geometry.Size(glareWidth, glareHeight * 2)
-                            )
-                            
-                            drawOval(
-                                brush = Brush.horizontalGradient(
-                                    colors = listOf(Color.Transparent, glareColor, Color.Transparent),
-                                    startX = centerX - glareWidth / 4,
-                                    endX = centerX + glareWidth / 4
-                                ),
-                                topLeft = Offset(centerX - glareWidth / 4, size.height - glareHeight / 2),
-                                size = androidx.compose.ui.geometry.Size(glareWidth / 2, glareHeight)
-                            )
-                        }
-                    }
-                }
-            }
-
             val crossProgress = crossFadeProgress.value
             val oldAlpha = oldPillAlpha.value
 
@@ -806,7 +740,7 @@ private fun LiquidPillCanvas(
             modifier = Modifier
                 .align(Alignment.BottomCenter)
                 .fillMaxWidth()
-                .height(60.dp)
+                .height(NavPanelHeight)
         ) {
             NavTabIcon(
                 outlineRes = R.drawable.ic_nav_settings,

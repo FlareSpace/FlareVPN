@@ -1,5 +1,6 @@
 package flare.client.app.ui
 
+import android.annotation.SuppressLint
 import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
@@ -19,6 +20,18 @@ import kotlinx.coroutines.*
 
 class FlareTileService : TileService() {
     private val serviceScope = CoroutineScope(Dispatchers.Main + SupervisorJob())
+
+    companion object {
+        private const val TAG = "FlareTileService"
+    }
+
+    private fun startVpnService(intent: Intent) {
+        try {
+            startService(intent)
+        } catch (e: Exception) {
+            android.util.Log.e(TAG, "startService failed: ${e.message}", e)
+        }
+    }
     
     private val vpnReceiver = object : BroadcastReceiver() {
         override fun onReceive(context: Context, intent: Intent) {
@@ -53,10 +66,11 @@ class FlareTileService : TileService() {
         tile.updateTile()
     }
 
+    @SuppressLint("StartActivityAndCollapseDeprecated")
     override fun onClick() {
         val isRunning = SingBoxManager.isRunning
         if (isRunning) {
-            startService(Intent(this, FlareVpnService::class.java).apply { action = FlareVpnService.ACTION_STOP })
+            startVpnService(Intent(this, FlareVpnService::class.java).apply { action = FlareVpnService.ACTION_STOP })
         } else {
             val vpnIntent = VpnService.prepare(this)
             if (vpnIntent != null) {
@@ -87,7 +101,7 @@ class FlareTileService : TileService() {
                         putExtra(FlareVpnService.EXTRA_CONFIG, configWithSettings)
                         putExtra(FlareVpnService.EXTRA_PROFILE_NAME, profile.name)
                     }
-                    startService(intent)
+                    startVpnService(intent)
                 }
             }
         }

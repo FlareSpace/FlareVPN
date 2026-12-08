@@ -155,7 +155,7 @@ class VpnViewModel(application: Application) : AndroidViewModel(application) {
             app.startService(Intent(app, FlareVpnService::class.java).apply {
                 action = FlareVpnService.ACTION_STOP_MONITORING
             })
-        } catch (_: IllegalStateException) { }
+        } catch (_: Exception) { }
         selectionJob = viewModelScope.launch {
             val currentChain = _chainedProfileIds.value.toMutableList()
             if (currentChain.contains(profileId)) {
@@ -195,7 +195,7 @@ class VpnViewModel(application: Application) : AndroidViewModel(application) {
             app.startService(Intent(app, FlareVpnService::class.java).apply {
                 action = FlareVpnService.ACTION_RECOVER
             })
-        } catch (e: IllegalStateException) {
+        } catch (e: Exception) {
             Log.e("VpnViewModel", "selectBestProfileFromUi: startService failed: ${e.message}")
         }
     }
@@ -238,7 +238,7 @@ class VpnViewModel(application: Application) : AndroidViewModel(application) {
             }
             try {
                 app.startService(intent)
-            } catch (e: IllegalStateException) {
+            } catch (e: Exception) {
                 Log.e("VpnViewModel", "startService failed (app in background): ${e.message}")
                 _connectionState.value = ConnectionState.DISCONNECTED
             }
@@ -253,14 +253,14 @@ class VpnViewModel(application: Application) : AndroidViewModel(application) {
                 app.startService(Intent(app, FlareVpnService::class.java).apply {
                     action = FlareVpnService.ACTION_STOP_MONITORING
                 })
-            } catch (_: IllegalStateException) { }
+            } catch (_: Exception) { }
         }
         _connectionState.value = ConnectionState.DISCONNECTING
         handleDisconnection()
         val app = getApplication<Application>()
         try {
             app.startService(Intent(app, FlareVpnService::class.java).apply { action = FlareVpnService.ACTION_STOP })
-        } catch (e: IllegalStateException) {
+        } catch (e: Exception) {
             Log.e("VpnViewModel", "stopService failed (app in background): ${e.message}")
         }
     }

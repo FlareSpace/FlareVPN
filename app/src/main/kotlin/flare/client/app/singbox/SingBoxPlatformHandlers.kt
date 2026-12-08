@@ -5,6 +5,7 @@ import android.net.ConnectivityManager
 import android.net.LinkProperties
 import android.net.Network
 import android.net.NetworkCapabilities
+import android.net.VpnService
 import android.os.Build
 import android.util.Log
 import flare.client.app.data.SettingsManager
@@ -42,6 +43,26 @@ internal fun listStringIterator(list: List<String>): StringIterator = object : S
     override fun hasNext() = idx < list.size
     override fun next(): String = list[idx++]
     override fun len(): Int = list.size
+}
+
+private fun collectStrings(iterator: StringIterator?): List<String> {
+    if (iterator == null) return emptyList()
+    return buildList {
+        while (iterator.hasNext()) {
+            val value = iterator.next().trim()
+            if (value.isNotEmpty()) add(value)
+        }
+    }
+}
+
+private fun VpnService.Builder.addRouteRanges(iterator: RoutePrefixIterator, fallbackAddress: String) {
+    var added = false
+    while (iterator.hasNext()) {
+        val prefix = iterator.next()
+        addRoute(prefix.address(), prefix.prefix())
+        added = true
+    }
+    if (!added) addRoute(fallbackAddress, 0)
 }
 
 internal object NetworkInterfaceHelper {
@@ -228,29 +249,52 @@ internal class FlarePlatformInterface : PlatformInterface {
         try {
             val builder = vpn.Builder().setSession("Flare")
 
-            try {
-                val settings = SettingsManager(vpn)
-                val modeApps = settings.splitTunnelingModeApps
-                if (settings.isSplitTunnelingEnabled && settings.splitTunnelingApps.isNotEmpty()) {
-                    for (pkg in settings.splitTunnelingApps) {
-                        try {
-                            if (modeApps == "whitelist") {
-                                builder.addAllowedApplication(pkg)
-                            } else {
-                                builder.addDisallowedApplication(pkg)
-                            }
-                        } catch (e: Exception) {
-                            Log.e(TAG, "Failed to add application: $pkg", e)
-                        }
-                    }
-                    if (modeApps == "blacklist") {
-                        builder.addDisallowedApplication(vpn.packageName)
-                    }
-                } else {
-                    builder.addDisallowedApplication(vpn.packageName)
+            val profileIncludes = collectStrings(options?.includePackage)
+            val profileExcludes = collectStrings(options?.excludePackage).toSet()
+            val allowedPackages = profileIncludes.filterNot { it in profileExcludes }.distinct()
+
+            fun addAllowed(pkg: String): Boolean {
+                return try {
+                    builder.addAllowedApplication(pkg)
+                    true
+                } catch (e: Exception) {
+                    Log.e(TAG, "Failed to allow application: $pkg", e)
+                    false
                 }
-            } catch (e: Exception) {
-                Log.e(TAG, "Failed to configure VPN apps", e)
+            }
+
+            fun addDisallowed(pkg: String) {
+                try {
+                    builder.addDisallowedApplication(pkg)
+                } catch (e: Exception) {
+                    Log.e(TAG, "Failed to disallow application: $pkg", e)
+                }
+            }
+
+            val settings = SettingsManager(vpn)
+            val modeApps = settings.splitTunnelingModeApps
+            val whitelistPackages = when {
+                allowedPackages.isNotEmpty() -> allowedPackages
+                profileExcludes.isEmpty() && settings.isSplitTunnelingEnabled &&
+                    settings.splitTunnelingApps.isNotEmpty() && modeApps == "whitelist" ->
+                    settings.splitTunnelingApps.toList()
+                else -> emptyList()
+            }
+
+            if (whitelistPackages.isNotEmpty()) {
+                var allowedCount = 0
+                whitelistPackages.distinct().forEach { if (addAllowed(it)) allowedCount++ }
+                if (allowedCount == 0) addDisallowed(vpn.packageName)
+            } else {
+                val excluded = if (profileExcludes.isNotEmpty()) {
+                    profileExcludes
+                } else if (settings.isSplitTunnelingEnabled && settings.splitTunnelingApps.isNotEmpty()) {
+                    settings.splitTunnelingApps
+                } else {
+                    emptySet()
+                }
+                excluded.forEach { addDisallowed(it) }
+                addDisallowed(vpn.packageName)
             }
 
             options?.let { opts ->
@@ -299,47 +343,9 @@ internal class FlarePlatformInterface : PlatformInterface {
                         builder.addDnsServer("1.1.1.1")
                     }
 
-                    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
-                        val v4routes = opts.inet4RouteAddress
-                        if (v4routes.hasNext()) {
-                            while (v4routes.hasNext()) {
-                                val r = v4routes.next()
-                                builder.addRoute(r.address(), r.prefix())
-                            }
-                        } else {
-                            builder.addRoute("0.0.0.0", 0)
-                        }
-
-                        val v6routes = opts.inet6RouteAddress
-                        if (v6routes.hasNext()) {
-                            while (v6routes.hasNext()) {
-                                val r = v6routes.next()
-                                builder.addRoute(r.address(), r.prefix())
-                            }
-                        } else {
-                            builder.addRoute("::", 0)
-                        }
-                    } else {
-                        val v4range = opts.inet4RouteRange
-                        if (v4range.hasNext()) {
-                            while (v4range.hasNext()) {
-                                val r = v4range.next()
-                                builder.addRoute(r.address(), r.prefix())
-                            }
-                        } else {
-                            builder.addRoute("0.0.0.0", 0)
-                        }
-
-                        val v6range = opts.inet6RouteRange
-                        if (v6range.hasNext()) {
-                            while (v6range.hasNext()) {
-                                val r = v6range.next()
-                                builder.addRoute(r.address(), r.prefix())
-                            }
-                        } else {
-                            builder.addRoute("::", 0)
-                        }
-                    }
+                    // Route ranges already exclude route_exclude_address on every API level.
+                    builder.addRouteRanges(opts.inet4RouteRange, "0.0.0.0")
+                    builder.addRouteRanges(opts.inet6RouteRange, "::")
                 } else {
                     builder.addRoute("0.0.0.0", 0)
                     builder.addRoute("::", 0)

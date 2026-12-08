@@ -70,9 +70,15 @@ object V2RayConfigConverter {
         val xrayRouting = xray.optJSONObject("routing")
         val xrayRules = xrayRouting?.optJSONArray("rules")
         val routingRulesObjects = mutableListOf<JSONObject>()
-        val requiredRuleSets = mutableSetOf<String>()
+        val legacyRuleSets = linkedMapOf<String, LegacyRuleSetDefinition>()
         val directRuleSets = mutableSetOf<String>()
         val directDomains = JSONArray()
+
+        fun registerLegacyRuleSet(kind: String, rawValue: String): String? {
+            val definition = LegacyRuleSetConverter.resolve(kind, rawValue) ?: return null
+            legacyRuleSets[definition.tag] = definition
+            return definition.tag
+        }
 
         val xrayBalancers = xrayRouting?.optJSONArray("balancers")
         val balancerTags = mutableMapOf<String, String>()
@@ -159,14 +165,15 @@ object V2RayConfigConverter {
                         val d = domains.optString(j, "")
                         when {
                             d.startsWith("geosite:") -> {
-                                val gs = d.removePrefix("geosite:")
-                                if (gs == "category-ru" || gs == "ru") {
-                                    requiredRuleSets.add("geosite-ru")
+                                val ruleSetTag = registerLegacyRuleSet("geosite", d.removePrefix("geosite:"))
+                                if (ruleSetTag != null) {
                                     routingRulesObjects.add(JSONObject().apply {
-                                        put("rule_set", "geosite-ru")
+                                        put("rule_set", ruleSetTag)
                                         setRuleOutbound(this, actualOutTag)
                                     })
-                                    if (actualOutTag == "direct" || actualOutTag == "block") directRuleSets.add("geosite-ru")
+                                    if (actualOutTag == "direct" || actualOutTag == "block") {
+                                        directRuleSets.add(ruleSetTag)
+                                    }
                                 }
                             }
                             d.startsWith("domain:") -> {
@@ -209,11 +216,10 @@ object V2RayConfigConverter {
                         when {
                             ip == "geoip:private" -> hasPrivate = true
                             ip.startsWith("geoip:") -> {
-                                val gi = ip.removePrefix("geoip:")
-                                if (gi == "ru") {
-                                    requiredRuleSets.add("geoip-ru")
+                                val ruleSetTag = registerLegacyRuleSet("geoip", ip.removePrefix("geoip:"))
+                                if (ruleSetTag != null) {
                                     routingRulesObjects.add(JSONObject().apply {
-                                        put("rule_set", "geoip-ru")
+                                        put("rule_set", ruleSetTag)
                                         setRuleOutbound(this, actualOutTag)
                                     })
                                 }
@@ -291,7 +297,19 @@ object V2RayConfigConverter {
                 val first = extractAddr(servers.opt(0))
                 if (first.isNotEmpty()) {
                     primaryDns = first.replace("+local://", "://")
-                    if (isDoHEnabled && !primaryDns.startsWith("https://") && !primaryDns.startsWith("tls://") && !primaryDns.startsWith("quic://") && !primaryDns.startsWith("h3://") && !primaryDns.startsWith("tcp://")) {
+                    val isLocalDns = primaryDns.equals("local", ignoreCase = true) ||
+                        primaryDns.equals("localhost", ignoreCase = true) ||
+                        primaryDns.startsWith("local:", ignoreCase = true) ||
+                        primaryDns.startsWith("localhost:", ignoreCase = true)
+                    if (isLocalDns) {
+                        primaryDns = "local"
+                    } else if (isDoHEnabled &&
+                        !primaryDns.startsWith("https://") &&
+                        !primaryDns.startsWith("tls://") &&
+                        !primaryDns.startsWith("quic://") &&
+                        !primaryDns.startsWith("h3://") &&
+                        !primaryDns.startsWith("tcp://")
+                    ) {
                         primaryDns = "https://$primaryDns/dns-query"
                     }
                 }
@@ -352,11 +370,8 @@ object V2RayConfigConverter {
                             val d = domains.optString(j, "")
                             when {
                                 d.startsWith("geosite:") -> {
-                                    val gs = d.removePrefix("geosite:")
-                                    if (gs == "category-ru" || gs == "ru") {
-                                        requiredRuleSets.add("geosite-ru")
-                                        dnsRuleSets.put("geosite-ru")
-                                    }
+                                    val ruleSetTag = registerLegacyRuleSet("geosite", d.removePrefix("geosite:"))
+                                    if (ruleSetTag != null) dnsRuleSets.put(ruleSetTag)
                                 }
                                 d.startsWith("domain:") -> {
                                     val dom = d.removePrefix("domain:")
@@ -420,9 +435,10 @@ object V2RayConfigConverter {
 
         val sbRoute =
             JSONObject().apply {
-                put("auto_detect_interface", false)
+                put("auto_detect_interface", true)
                 val primaryProxyTag = OutboundConverter.findPrimaryProxyTag(sbOutbounds)
                 put("final", primaryProxyTag)
+                put("default_domain_resolver", DnsConverter.DIRECT_DNS_TAG)
                 val sbRules = JSONArray().apply {
                     put(JSONObject().apply { put("protocol", "dns"); put("action", "hijack-dns") })
                     put(JSONObject().apply { put("port", 53); put("action", "hijack-dns") })
@@ -435,21 +451,9 @@ object V2RayConfigConverter {
                 if (proxyDomains.length() > 0) {
                     sbRules.put(JSONObject().apply { put("domain", proxyDomains); put("outbound", "direct") })
                 }
-                val sbRuleSets = JSONArray()
-                for (rs in requiredRuleSets) {
-                    sbRuleSets.put(
-                        JSONObject().apply {
-                            put("tag", rs)
-                            put("type", "local")
-                            put("format", "binary")
-                            put("path", "${rs}.srs")
-                        }
-                    )
-                }
-
                 put("rules", sbRules)
-                if (sbRuleSets.length() > 0) {
-                    put("rule_set", sbRuleSets)
+                for (definition in legacyRuleSets.values) {
+                    LegacyRuleSetConverter.ensureDefinition(this, definition)
                 }
             }
         
@@ -460,7 +464,7 @@ object V2RayConfigConverter {
             if (serversObj != null) {
                 for (i in 0 until serversObj.length()) {
                     val server = serversObj.optJSONObject(i) ?: continue
-                    if (server.optString("tag") == "dns-remote") {
+                    if (server.optString("tag") == "dns-remote" && server.optString("type") != "local") {
                         server.put("detour", finalPrimaryTag)
                     }
                 }

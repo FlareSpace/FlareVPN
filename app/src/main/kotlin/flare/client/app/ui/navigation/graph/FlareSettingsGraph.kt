@@ -395,14 +395,40 @@ internal fun NavGraphBuilder.flareSettingsGraph(
             appHazeState = appHazeState
         ) { localHazeState ->
             val routingRules by routingViewModel.routingRules.collectAsState()
+            val routingMode by routingViewModel.routingMode.collectAsState()
+            val isLanBypassEnabled by routingViewModel.isLanBypassEnabled.collectAsState()
+            val customRouting by routingViewModel.customRouting.collectAsState()
+            val downloadingRuleSets by routingViewModel.downloadingRuleSets.collectAsState()
             RoutingScreen(
                 routingRules = routingRules,
+                routingMode = routingMode,
+                isLanBypassEnabled = isLanBypassEnabled,
+                customRouting = customRouting,
+                downloadingRuleSetIds = downloadingRuleSets,
                 onBack = { navController.popBackStack() },
                 onToggleRule = { id, enabled ->
                     routingViewModel.toggleRoutingRule(id, enabled)
                 },
                 onModeClick = onRoutingModeClick,
                 onDownloadClick = { id -> routingViewModel.downloadRoutingRule(id) },
+                onRoutingModeChange = { mode -> routingViewModel.setRoutingMode(mode) },
+                onLanBypassChange = { enabled -> routingViewModel.setLanBypassEnabled(enabled) },
+                onPresetClick = { preset -> routingViewModel.applyPreset(preset) },
+                onUpdateAllClick = { routingViewModel.downloadAllRules() },
+                onSaveCustomGroup = { outbound, domains, ips ->
+                    routingViewModel.saveCustomRuleGroup(outbound, domains, ips)
+                },
+                onAddCustomRuleSet = { name, url, outbound, uri, fileName ->
+                    routingViewModel.addCustomRuleSet(name, url, outbound, uri, fileName)
+                },
+                onToggleCustomRuleSet = { id, enabled ->
+                    routingViewModel.toggleCustomRuleSet(id, enabled)
+                },
+                onDeleteCustomRuleSet = { id -> routingViewModel.removeCustomRuleSet(id) },
+                onUpdateCustomRuleSet = { id -> routingViewModel.updateCustomRuleSet(id) },
+                onCustomRuleSetOutboundChange = { id, outbound ->
+                    routingViewModel.setCustomRuleSetOutbound(id, outbound)
+                },
                 accentColor = Color(accentColor()),
                 hazeState = localHazeState
             )
