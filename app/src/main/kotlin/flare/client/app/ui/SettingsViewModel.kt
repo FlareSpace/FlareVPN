@@ -34,7 +34,6 @@ class SettingsViewModel : ViewModel() {
     
     var composeThemeMode by mutableStateOf(0)
     var composeAppIcon by mutableStateOf("main")
-    var composeAppearanceType by mutableStateOf(1)
     var composeSystemIsDark by mutableStateOf(false)
     var composeIsGradientEnabled by mutableStateOf(true)
     var composeBackgroundType by mutableStateOf(0)
@@ -89,7 +88,6 @@ class SettingsViewModel : ViewModel() {
     var composeIsRemoteDnsStrictlyTun by mutableStateOf(false)
     var composeIsFakeIpEnabled by mutableStateOf(false)
     var composeMtu by mutableStateOf("1500")
-    var composeTunStack by mutableStateOf("system")
     var composeIsResetChainOnDisconnect by mutableStateOf(false)
     var composeIsTlsSpoofEnabled by mutableStateOf(false)
     var composeTlsSpoofDomain by mutableStateOf("google.com")
@@ -158,7 +156,6 @@ class SettingsViewModel : ViewModel() {
         composeIsRemoteDnsStrictlyTun = settings.isRemoteDnsStrictlyTun
         composeIsFakeIpEnabled = settings.isFakeIpEnabled
         composeMtu = settings.mtu
-        composeTunStack = settings.tunStack
         composeIsResetChainOnDisconnect = settings.isResetChainOnDisconnect
         composeIsTlsSpoofEnabled = settings.isTlsSpoofEnabled
         composeTlsSpoofDomain = settings.tlsSpoofDomain
@@ -189,7 +186,6 @@ class SettingsViewModel : ViewModel() {
     fun syncTheme(settings: SettingsManager) {
         composeThemeMode = settings.themeMode
         composeAppIcon = settings.appIcon
-        composeAppearanceType = settings.appearanceType
         composeIsGradientEnabled = settings.isBackgroundGradientEnabled
         composeBackgroundType = settings.backgroundType
         composeIsAnimationEnabled = settings.isGradientAnimationEnabled

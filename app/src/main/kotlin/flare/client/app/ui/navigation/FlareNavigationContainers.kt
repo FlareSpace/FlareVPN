@@ -150,21 +150,29 @@ fun SettingsBackgroundContent(
     sharedSettingsScrollState: androidx.compose.foundation.ScrollState,
     appHazeState: dev.chrisbanes.haze.HazeState
 ) {
-    flare.client.app.ui.SettingsScreen(
-        onBaseSettingsClick = {},
-        onAdvancedSettingsClick = {},
-        onRoutingSettingsClick = {},
-        onPingSettingsClick = {},
-        onSubscriptionsSettingsClick = {},
-        onVpnSubscriptionClick = {},
-        onThemeSettingsClick = {},
-        onLanguageSettingsClick = {},
-        isGradientEnabled = settingsViewModel.composeIsGradientEnabled,
-        isAnimationEnabled = false,
-        gradientSpeed = settingsViewModel.composeGradientSpeed,
-        hazeState = appHazeState,
-        scrollState = sharedSettingsScrollState
-    )
+    Box(modifier = Modifier.fillMaxSize()) {
+        flare.client.app.ui.components.FlareHomeBackground(
+            backgroundType = if (settingsViewModel.composeBackgroundType == 3) 0 else settingsViewModel.composeBackgroundType,
+            isAnimationEnabled = false,
+            animationSpeed = settingsViewModel.composeGradientSpeed,
+            photoSeed = settingsViewModel.composePhotoSeed
+        )
+        flare.client.app.ui.SettingsScreen(
+            onBaseSettingsClick = {},
+            onAdvancedSettingsClick = {},
+            onRoutingSettingsClick = {},
+            onPingSettingsClick = {},
+            onSubscriptionsSettingsClick = {},
+            onVpnSubscriptionClick = {},
+            onThemeSettingsClick = {},
+            onLanguageSettingsClick = {},
+            isGradientEnabled = settingsViewModel.composeIsGradientEnabled,
+            isAnimationEnabled = false,
+            gradientSpeed = settingsViewModel.composeGradientSpeed,
+            hazeState = appHazeState,
+            scrollState = sharedSettingsScrollState
+        )
+    }
 }
 
 @Composable
@@ -174,7 +182,14 @@ fun BasicSettingsBackgroundContent(
     accentColor: () -> Int,
     appHazeState: dev.chrisbanes.haze.HazeState
 ) {
-    flare.client.app.ui.BasicSettingsScreen(
+    Box(modifier = Modifier.fillMaxSize()) {
+        flare.client.app.ui.components.FlareHomeBackground(
+            backgroundType = if (settingsViewModel.composeBackgroundType == 3) 0 else settingsViewModel.composeBackgroundType,
+            isAnimationEnabled = false,
+            animationSpeed = settingsViewModel.composeGradientSpeed,
+            photoSeed = settingsViewModel.composePhotoSeed
+        )
+        flare.client.app.ui.BasicSettingsScreen(
         isSplitTunnelingEnabled = settingsViewModel.composeIsSplitTunnelingEnabled,
         onSplitTunnelingChange = {},
         splitTunnelingDesc = settingsViewModel.composeSplitTunnelingDesc,
@@ -211,6 +226,7 @@ fun BasicSettingsBackgroundContent(
         onBack = {},
         hazeState = appHazeState
     )
+    }
 }
 
 @Composable
@@ -232,7 +248,14 @@ fun HomeBackgroundContent(
         initialFirstVisibleItemScrollOffset = homeListState.firstVisibleItemScrollOffset
     )
 
-    flare.client.app.ui.HomeScreen(
+    Box(modifier = Modifier.fillMaxSize()) {
+        flare.client.app.ui.components.FlareHomeBackground(
+            backgroundType = settingsViewModel.composeBackgroundType,
+            isAnimationEnabled = false,
+            animationSpeed = settingsViewModel.composeGradientSpeed,
+            photoSeed = settingsViewModel.composePhotoSeed
+        )
+        flare.client.app.ui.HomeScreen(
         connectionState = connectionState,
         profiles = profiles,
         chainedProfileIds = chainedProfileIds,
@@ -274,5 +297,6 @@ fun HomeBackgroundContent(
         onScroll = {},
         hazeState = appHazeState
     )
+    }
 }
 

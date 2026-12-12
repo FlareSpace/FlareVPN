@@ -85,9 +85,12 @@ fun LanguageSettingsScreen(
                     title = strings.settings_label_language,
                     value = currentLanguageDisplay,
                     menuItems = options.mapIndexed { i, opt ->
-                        flare.client.app.util.GlassUtils.MenuItem(i, opt.second) {
-                            onLanguageSelected(opt.first)
-                        }
+                        flare.client.app.util.GlassUtils.MenuItem(
+                            i,
+                            opt.second,
+                            selected = opt.first == currentLanguage,
+                            onClick = { onLanguageSelected(opt.first) }
+                        )
                     },
                     hazeState = hazeState,
                     accentColor = accentColor,

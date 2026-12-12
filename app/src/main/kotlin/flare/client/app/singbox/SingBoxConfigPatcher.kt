@@ -115,6 +115,9 @@ object SingBoxConfigPatcher {
                 cacheFile.put("path", java.io.File(context.filesDir, "sing_box_cache.db").absolutePath)
             }
             cacheFile.put("store_dns", true)
+            // Preserving FakeIP mappings across reloads, cached answers would
+            // otherwise outlive the new core store
+            cacheFile.put("store_fakeip", true)
 
             val outboundsArr = obj.optJSONArray("outbounds") ?: JSONArray()
             val primaryProxyTag = SingBoxConfigChainer.findPrimaryProxyTag(outboundsArr)

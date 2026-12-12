@@ -600,11 +600,7 @@ object ProtocolConverters {
 
                         val extra = settings?.optJSONObject("extra")
                         if (extra != null) {
-                            val keys = extra.keys()
-                            while (keys.hasNext()) {
-                                val key = keys.next()
-                                put(key, extra.get(key))
-                            }
+                            mapXhttpExtra(extra, this)
                         }
 
                         val hostOpt = settings?.opt("host")
@@ -653,6 +649,60 @@ object ProtocolConverters {
                         }
                     }
                 )
+            }
+        }
+    }
+
+    private val xhttpExtraKeys = mapOf(
+        "scMaxEachPostBytes" to "sc_max_each_post_bytes",
+        "scMinPostsIntervalMs" to "sc_min_posts_interval_ms",
+        "scMaxBufferedPosts" to "sc_max_buffered_posts",
+        "scStreamUpServerSecs" to "sc_stream_up_server_secs",
+        "serverMaxHeaderBytes" to "server_max_header_bytes",
+        "noGRPCHeader" to "no_grpc_header",
+        "noSSEHeader" to "no_sse_header",
+        "xPaddingBytes" to "x_padding_bytes",
+        "xPaddingObfsMode" to "x_padding_obfs_mode",
+        "xPaddingKey" to "x_padding_key",
+        "xPaddingHeader" to "x_padding_header",
+        "xPaddingPlacement" to "x_padding_placement",
+        "xPaddingMethod" to "x_padding_method",
+        "uplinkHTTPMethod" to "uplink_http_method",
+        "sessionPlacement" to "session_placement",
+        "sessionKey" to "session_key",
+        "seqPlacement" to "seq_placement",
+        "seqKey" to "seq_key",
+        "uplinkDataPlacement" to "uplink_data_placement",
+        "uplinkDataKey" to "uplink_data_key",
+        "uplinkChunkSize" to "uplink_chunk_size"
+    )
+
+    private val xhttpXmuxKeys = mapOf(
+        "maxConcurrency" to "max_concurrency",
+        "maxConnections" to "max_connections",
+        "cMaxReuseTimes" to "c_max_reuse_times",
+        "hMaxRequestTimes" to "h_max_request_times",
+        "hMaxReusableSecs" to "h_max_reusable_secs",
+        "hKeepAlivePeriod" to "h_keep_alive_period"
+    )
+
+    private fun mapXhttpExtra(extra: JSONObject, target: JSONObject) {
+        val keys = extra.keys()
+        while (keys.hasNext()) {
+            val key = keys.next()
+            when (key) {
+                "downloadSettings" -> {}
+                "xmux" -> {
+                    val xmux = extra.optJSONObject(key) ?: continue
+                    val mapped = JSONObject()
+                    val xmuxKeys = xmux.keys()
+                    while (xmuxKeys.hasNext()) {
+                        val xmuxKey = xmuxKeys.next()
+                        mapped.put(xhttpXmuxKeys[xmuxKey] ?: xmuxKey, xmux.get(xmuxKey))
+                    }
+                    target.put("xmux", mapped)
+                }
+                else -> target.put(xhttpExtraKeys[key] ?: key, extra.get(key))
             }
         }
     }

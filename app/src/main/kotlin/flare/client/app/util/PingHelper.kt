@@ -5,7 +5,9 @@ import android.util.Log
 import flare.client.app.data.model.ProfileEntity
 import flare.client.app.data.parser.V2RayConfigConverter
 import android.net.ConnectivityManager
+import android.net.LinkProperties
 import android.net.Network
+import android.net.NetworkCapabilities
 import io.nekohasekai.libbox.*
 import java.io.File
 import flare.client.app.singbox.NetworkInterfaceHelper
@@ -27,7 +29,6 @@ import java.net.InetSocketAddress
 import java.net.Proxy
 import java.net.Socket
 import java.util.concurrent.TimeUnit
-import java.util.concurrent.atomic.AtomicInteger
 import java.util.regex.Pattern
 import java.net.ServerSocket
 import flare.client.app.data.model.PingState
@@ -60,12 +61,27 @@ object PingHelper {
 
     private val batchMutex = Mutex()
 
+    // OkHttp limits requests per host to 5 by default, while every probe goes to the local Clash API
+    private val pingDispatcher by lazy {
+        okhttp3.Dispatcher().apply {
+            maxRequests = PROXY_PING_PARALLELISM * 2
+            maxRequestsPerHost = PROXY_PING_PARALLELISM
+        }
+    }
+
     private val okHttpClient by lazy {
         OkHttpClient.Builder()
-            .connectTimeout(15, TimeUnit.SECONDS)
-            .readTimeout(15, TimeUnit.SECONDS)
-            .writeTimeout(15, TimeUnit.SECONDS)
+            .dispatcher(pingDispatcher)
             .connectionPool(okhttp3.ConnectionPool(PROXY_PING_PARALLELISM, 5, TimeUnit.SECONDS))
+            .build()
+    }
+
+    private fun pingHttpClient(timeoutSec: Int): OkHttpClient {
+        val timeout = timeoutSec.coerceAtLeast(1).toLong()
+        return okHttpClient.newBuilder()
+            .connectTimeout(timeout, TimeUnit.SECONDS)
+            .readTimeout(timeout, TimeUnit.SECONDS)
+            .writeTimeout(timeout, TimeUnit.SECONDS)
             .build()
     }
 
@@ -133,8 +149,10 @@ object PingHelper {
                         }
                     } else {
                         val startTime = System.nanoTime()
-                        Socket().use {
-                            it.connect(InetSocketAddress(ipAddress, port), timeoutSec * 1000)
+                        Socket().use { socket ->
+                            // keeping direct probes out of the active tunnel
+                            flare.client.app.singbox.SingBoxManager.currentVpnService?.protect(socket)
+                            socket.connect(InetSocketAddress(ipAddress, port), timeoutSec * 1000)
                         }
                         ((System.nanoTime() - startTime) / 1_000_000) to null
                     }
@@ -211,10 +229,22 @@ object PingHelper {
             override fun triggerNativeCrash() {}
         }
 
+        val connectivityManager = context.getSystemService(Context.CONNECTIVITY_SERVICE) as? ConnectivityManager
+        var pingNetworkCallback: ConnectivityManager.NetworkCallback? = null
+
         val platform = object : PlatformInterface {
-            override fun autoDetectInterfaceControl(fd: Int) {}
+            override fun autoDetectInterfaceControl(fd: Int) {
+                // keeping probe sockets out of the active tunnel
+                flare.client.app.singbox.SingBoxManager.currentVpnService?.protect(fd)
+            }
             override fun clearDNSCache() {}
-            override fun closeDefaultInterfaceMonitor(l: InterfaceUpdateListener?) {}
+            override fun closeDefaultInterfaceMonitor(l: InterfaceUpdateListener?) {
+                val callback = pingNetworkCallback ?: return
+                pingNetworkCallback = null
+                try {
+                    connectivityManager?.unregisterNetworkCallback(callback)
+                } catch (_: Exception) {}
+            }
             override fun findConnectionOwner(
                 p0: Int, p1: String?, p2: Int, p3: String?, p4: Int
             ): ConnectionOwner? = throw java.util.NoSuchElementException("owner not found")
@@ -225,7 +255,52 @@ object PingHelper {
             override fun openTun(o: TunOptions?): Int = -1
             override fun readWIFIState(): WIFIState? = null
             override fun sendNotification(n: Notification?) {}
-            override fun startDefaultInterfaceMonitor(l: InterfaceUpdateListener?) {}
+            override fun startDefaultInterfaceMonitor(l: InterfaceUpdateListener?) {
+                val cm = connectivityManager ?: return
+                reportUnderlyingInterface(cm, l)
+
+                val callback = object : ConnectivityManager.NetworkCallback() {
+                    private fun notifyNetworkChange(network: Network) {
+                        try {
+                            val linkProperties = cm.getLinkProperties(network) ?: return
+                            val name = linkProperties.interfaceName ?: return
+                            val tunName = flare.client.app.singbox.SingBoxManager.tunInterfaceName.orEmpty()
+                            val capabilities = cm.getNetworkCapabilities(network)
+                            val isVpn = name == "tun0" || (tunName.isNotEmpty() && name == tunName) ||
+                                capabilities?.hasTransport(NetworkCapabilities.TRANSPORT_VPN) == true
+                            if (isVpn) {
+                                // the VPN owns the default route, so reporting the physical network instead
+                                reportUnderlyingInterface(cm, l)
+                                return
+                            }
+                            var index = -1
+                            try {
+                                java.net.NetworkInterface.getByName(name)?.let { index = it.index }
+                            } catch (_: Exception) {}
+                            val metered = capabilities?.hasCapability(
+                                NetworkCapabilities.NET_CAPABILITY_NOT_METERED
+                            ) == false
+                            l?.updateDefaultInterface(name, index, metered, false)
+                        } catch (_: Exception) {}
+                    }
+
+                    override fun onAvailable(network: Network) {
+                        notifyNetworkChange(network)
+                    }
+
+                    override fun onCapabilitiesChanged(network: Network, capabilities: NetworkCapabilities) {
+                        notifyNetworkChange(network)
+                    }
+
+                    override fun onLinkPropertiesChanged(network: Network, linkProperties: LinkProperties) {
+                        notifyNetworkChange(network)
+                    }
+                }
+                pingNetworkCallback = callback
+                try {
+                    cm.registerDefaultNetworkCallback(callback)
+                } catch (_: Exception) {}
+            }
             override fun cancelNotification(identifier: String?, typeID: Int) {}
             override fun checkPlatformShell() {}
             override fun closeNeighborMonitor(l: NeighborUpdateListener?) {}
@@ -244,13 +319,15 @@ object PingHelper {
             override fun registerMyInterface(name: String?) {}
             override fun startNeighborMonitor(l: NeighborUpdateListener?) {}
             override fun tailscaleHostname(): String = ""
+            override fun underAppStore(): Boolean = false
             override fun underNetworkExtension(): Boolean = false
-            override fun usePlatformAutoDetectInterfaceControl(): Boolean = false
+            override fun usePlatformAutoDetectInterfaceControl(): Boolean = true
             override fun usePlatformBridge(): Boolean = false
             override fun usePlatformShell(): Boolean = false
         }
 
         val boxService = Libbox.newCommandServer(handler, platform)
+        val httpClient = pingHttpClient(timeoutSec)
         val clashPort = findAvailablePort()
         val clashSecret = java.util.UUID.randomUUID().toString()
         val pingCacheFile = File(context.cacheDir, "ping_cache_${System.currentTimeMillis()}_$clashPort.db")
@@ -343,7 +420,7 @@ object PingHelper {
                         .header("Authorization", "Bearer $clashSecret")
                         .get()
                         .build()
-                    okHttpClient.newCall(checkReq).execute().use {
+                    httpClient.newCall(checkReq).execute().use {
                         if (it.code != 0) ready = true
                     }
                 } catch (e: Exception) {
@@ -370,7 +447,7 @@ object PingHelper {
                                     .header("Authorization", "Bearer $clashSecret")
                                     .get()
                                     .build()
-                                okHttpClient.newCall(request).execute().use { response ->
+                                httpClient.newCall(request).execute().use { response ->
                                     val body = response.body.string()
                                     if (response.isSuccessful && body.isNotEmpty()) {
                                         val json = JSONObject(body)
@@ -431,7 +508,6 @@ object PingHelper {
     ): Pair<JSONObject, Map<Int, Int>>? {
         return try {
             val outbounds = JSONArray()
-            val proxyTags = ArrayList<String>()
             val outboundIndexToProfileIndex = HashMap<Int, Int>()
             var profileDnsDirectServer = ""
 
@@ -490,7 +566,6 @@ object PingHelper {
                     }
 
                     val mainTagMapped = "proxy-$index"
-                    proxyTags.add(mainTagMapped)
 
                     for (i in 0 until profileOutbounds.length()) {
                         val ob = profileOutbounds.optJSONObject(i) ?: continue
@@ -547,15 +622,7 @@ object PingHelper {
 
             if (outbounds.length() == 0) return null
 
-            outbounds.put(JSONObject().apply {
-                put("type", "urltest")
-                put("tag", "urltest-ping")
-                put("outbounds", JSONArray(proxyTags))
-                put("url", testUrl)
-                put("interval", "10m")
-            })
-
-            
+             
             val proxyServerHosts = mutableSetOf<String>()
             for (i in 0 until outbounds.length()) {
                 val ob = outbounds.optJSONObject(i) ?: continue
@@ -635,7 +702,7 @@ object PingHelper {
                     put(JSONObject().apply { put("type", "block"); put("tag", "block") })
                 })
                 put("route", JSONObject().apply {
-                    put("auto_detect_interface", false)
+                    put("auto_detect_interface", true)
                     put("final", "direct")
                 })
             }
@@ -684,6 +751,30 @@ object PingHelper {
     private suspend fun <T> Semaphore.withPermit(block: suspend () -> T): T {
         acquire()
         return try { block() } finally { release() }
+    }
+
+    private fun reportUnderlyingInterface(
+        cm: ConnectivityManager,
+        listener: InterfaceUpdateListener?
+    ) {
+        try {
+            val tunName = flare.client.app.singbox.SingBoxManager.tunInterfaceName.orEmpty()
+            for (network in cm.allNetworks) {
+                val capabilities = cm.getNetworkCapabilities(network) ?: continue
+                if (!capabilities.hasCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET)) continue
+                if (capabilities.hasTransport(NetworkCapabilities.TRANSPORT_VPN)) continue
+                val linkProperties = cm.getLinkProperties(network) ?: continue
+                val name = linkProperties.interfaceName ?: continue
+                if (name == "tun0" || (tunName.isNotEmpty() && name == tunName)) continue
+                var index = -1
+                try {
+                    java.net.NetworkInterface.getByName(name)?.let { index = it.index }
+                } catch (_: Exception) {}
+                val metered = !capabilities.hasCapability(NetworkCapabilities.NET_CAPABILITY_NOT_METERED)
+                listener?.updateDefaultInterface(name, index, metered, false)
+                return
+            }
+        } catch (_: Exception) {}
     }
 
     private fun findAvailablePort(): Int {

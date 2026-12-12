@@ -60,7 +60,12 @@ import flare.client.app.ui.manager.ThemeManager.Companion.COLOR_LAVENDER
 
 object GlassUtils {
 
-    data class MenuItem(val id: Int, val title: CharSequence, val onClick: () -> Unit)
+    data class MenuItem(
+        val id: Int,
+        val title: CharSequence,
+        val selected: Boolean = false,
+        val onClick: () -> Unit
+    )
 
     fun isNightMode(context: Context): Boolean {
         val settings = flare.client.app.data.SettingsManager(context)

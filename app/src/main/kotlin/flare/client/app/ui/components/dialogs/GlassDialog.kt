@@ -31,6 +31,7 @@ import dev.chrisbanes.haze.blur.HazeColorEffect
 import dev.chrisbanes.haze.blur.hazeBlur
 import dev.chrisbanes.haze.blur.materials.HazeMaterials
 import flare.client.app.ui.theme.FlareTheme
+import flare.client.app.ui.components.ClearFocusOnImeHide
 
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.animation.core.Animatable
@@ -54,6 +55,7 @@ fun GlassDialog(
             decorFitsSystemWindows = false
         )
     ) {
+        ClearFocusOnImeHide()
         val view = androidx.compose.ui.platform.LocalView.current
         val context = androidx.compose.ui.platform.LocalContext.current
         val dialogWindow = (view.parent as? DialogWindowProvider)?.window

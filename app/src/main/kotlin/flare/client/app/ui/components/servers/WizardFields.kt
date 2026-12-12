@@ -95,9 +95,12 @@ fun FlareWizardSelectField(
                 expanded = expanded,
                 onDismissRequest = { onExpandedChange(false) },
                 items = options.mapIndexed { index, option ->
-                    flare.client.app.util.GlassUtils.MenuItem(index, optionTitles[index]) {
-                        onOptionSelected(option)
-                    }
+                    flare.client.app.util.GlassUtils.MenuItem(
+                        index,
+                        optionTitles[index],
+                        selected = option == value || optionTitles[index] == value,
+                        onClick = { onOptionSelected(option) }
+                    )
                 },
                 hazeState = hazeState,
                 alignment = Alignment.CenterEnd

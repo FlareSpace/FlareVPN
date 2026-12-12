@@ -11,21 +11,25 @@ import android.util.Log
 import flare.client.app.data.SettingsManager
 import io.nekohasekai.libbox.*
 
+private val TUN_INTERFACE_PATTERN = Regex("""^tun\d+$""")
+
+private fun isTunInterface(name: String) = TUN_INTERFACE_PATTERN.matches(name)
+
 internal class FlareCommandServerHandler(
     private val getVpnContext: () -> Context?
 ) : CommandServerHandler {
     private val TAG = "SingBoxManager"
 
     override fun serviceStop() {
-        Log.i(TAG, "serviceStop called from sing-box core")
+        Log.w(TAG, "serviceStop called from sing-box core, keeping TUN for leak protection")
         val ctx = getVpnContext() ?: return
         val intent = android.content.Intent(ctx, flare.client.app.service.FlareVpnService::class.java).apply {
-            action = flare.client.app.service.FlareVpnService.ACTION_STOP
+            action = flare.client.app.service.FlareVpnService.ACTION_CORE_LOST
         }
         try {
             ctx.startService(intent)
         } catch (e: Exception) {
-            Log.e(TAG, "Failed to start FlareVpnService with ACTION_STOP", e)
+            Log.e(TAG, "Failed to start FlareVpnService with ACTION_CORE_LOST", e)
         }
     }
     override fun serviceReload() {}
@@ -96,8 +100,8 @@ internal object NetworkInterfaceHelper {
                 if (caps != null && !caps.hasCapability(NetworkCapabilities.NET_CAPABILITY_NOT_VPN)) {
                     continue
                 }
-                val tunName = SingBoxManager.tunInterfaceName
-                if (!tunName.isNullOrBlank() && nif.name == tunName) {
+                // Stale VPN interfaces from a reload must not be advertised as upstream
+                if (isTunInterface(nif.name)) {
                     continue
                 }
 
@@ -361,6 +365,8 @@ internal class FlarePlatformInterface : PlatformInterface {
                 builder.addDnsServer("8.8.8.8")
             }
 
+            val previousPfd = SingBoxManager.tunPfd
+            val previousFd = try { previousPfd?.fd } catch (_: Exception) { null }
             val pfd = builder.establish()
             if (pfd == null) {
                 SingBoxManager.lastPermissionError = true
@@ -368,10 +374,16 @@ internal class FlarePlatformInterface : PlatformInterface {
                 return -1
             }
 
-            SingBoxManager.tunPfd?.close()
+            // Keeping the old descriptor for the whole reload leaves a second VPN network
+            // and its per-UID rules behind, so the replacement must release it
+            try {
+                previousPfd?.close()
+            } catch (e: Exception) {
+                Log.w(TAG, "openTun: failed to release previous tun: ${e.message}")
+            }
             SingBoxManager.tunPfd = pfd
 
-            Log.i(TAG, "openTun: established fd=${pfd.fd}")
+            Log.i(TAG, "openTun: established fd=${pfd.fd}, replaced fd=$previousFd")
             return pfd.fd
         } catch (e: Exception) {
             Log.e(TAG, "openTun failed: ${e.message}", e)
@@ -383,63 +395,122 @@ internal class FlarePlatformInterface : PlatformInterface {
     override fun sendNotification(notification: Notification?) {}
 
     override fun startDefaultInterfaceMonitor(listener: InterfaceUpdateListener?) {
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.N) {
-            val cm = (SingBoxManager.currentVpnService ?: SingBoxManager.appContext)
-                ?.getSystemService(Context.CONNECTIVITY_SERVICE) as? ConnectivityManager ?: return
-            SingBoxManager.networkCallback = object : ConnectivityManager.NetworkCallback() {
-                private fun notifyNetworkChange(network: Network) {
-                    try {
-                        val caps = cm.getNetworkCapabilities(network)
-                        
-                        if (caps != null && !caps.hasCapability(NetworkCapabilities.NET_CAPABILITY_NOT_VPN)) {
-                            return
-                        }
-                        val props = cm.getLinkProperties(network)
-                        val isExpensive = caps?.hasCapability(NetworkCapabilities.NET_CAPABILITY_NOT_METERED) == false
-                        val interfaceName = props?.interfaceName
-                        val tunName = SingBoxManager.tunInterfaceName
-                        if (interfaceName == "tun0" || (!tunName.isNullOrEmpty() && interfaceName == tunName)) {
-                            return
-                        }
-                        var idx = -1
-                        if (interfaceName != null) {
-                            try {
-                                val ni = java.net.NetworkInterface.getByName(interfaceName)
-                                if (ni != null) idx = ni.index
-                            } catch (e: Exception) {}
-                        }
-                        try {
-                            SingBoxManager.currentVpnService?.setUnderlyingNetworks(arrayOf(network))
-                        } catch (_: Exception) {}
-                        listener?.updateDefaultInterface(interfaceName ?: "", idx, isExpensive, false)
-                    } catch (e: Exception) {
-                        Log.e(TAG, "Error in notifyNetworkChange", e)
-                    }
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.N) return
+        val cm = (SingBoxManager.currentVpnService ?: SingBoxManager.appContext)
+            ?.getSystemService(Context.CONNECTIVITY_SERVICE) as? ConnectivityManager ?: return
+        val target = listener ?: return
+
+        SingBoxManager.unregisterNetworkCallback(target)?.let {
+            try {
+                cm.unregisterNetworkCallback(it)
+            } catch (_: Exception) {}
+        }
+
+        val callback = object : ConnectivityManager.NetworkCallback() {
+            override fun onAvailable(network: Network) = updateDefaultInterface(cm, network, target)
+            override fun onCapabilitiesChanged(network: Network, networkCapabilities: NetworkCapabilities) =
+                updateDefaultInterface(cm, network, target)
+            override fun onLinkPropertiesChanged(network: Network, linkProperties: LinkProperties) =
+                updateDefaultInterface(cm, network, target)
+            override fun onLost(network: Network) {
+                // Falling back to the remaining default network after the current one is lost
+                cm.activeNetwork?.let { updateDefaultInterface(cm, it, target) }
+            }
+        }
+        SingBoxManager.registerNetworkCallback(target, callback)
+        try {
+            cm.registerDefaultNetworkCallback(callback)
+        } catch (e: Exception) {
+            Log.e(TAG, "registerDefaultNetworkCallback failed", e)
+        }
+
+        // A reloaded instance may never receive a connectivity callback, so the last
+        // working interface is replayed for the new core to dial immediately
+        SingBoxManager.lastDefaultInterface?.let { cached ->
+            target.updateDefaultInterface(cached.name, cached.index, cached.expensive, false)
+        }
+        cm.activeNetwork?.let { updateDefaultInterface(cm, it, target) }
+    }
+
+    private fun updateDefaultInterface(
+        cm: ConnectivityManager,
+        network: Network,
+        listener: InterfaceUpdateListener
+    ) {
+        try {
+            val caps = cm.getNetworkCapabilities(network) ?: return
+            val resolved = if (caps.hasCapability(NetworkCapabilities.NET_CAPABILITY_NOT_VPN)) {
+                network
+            } else {
+                resolveUnderlyingNetwork(cm) ?: run {
+                    Log.w(TAG, "updateDefaultInterface: no underlying network for VPN")
+                    return
                 }
-                override fun onAvailable(network: Network) { notifyNetworkChange(network) }
-                override fun onCapabilitiesChanged(network: Network, networkCapabilities: NetworkCapabilities) { notifyNetworkChange(network) }
-                override fun onLinkPropertiesChanged(network: Network, linkProperties: LinkProperties) { notifyNetworkChange(network) }
+            }
+            val props = cm.getLinkProperties(resolved) ?: return
+            val interfaceName = props.interfaceName ?: return
+            if (isTunInterface(interfaceName)) return
+            val index = try {
+                java.net.NetworkInterface.getByName(interfaceName)?.index ?: -1
+            } catch (_: Exception) {
+                -1
+            }
+            if (index == -1) return
+            val resolvedCaps = cm.getNetworkCapabilities(resolved)
+            val isExpensive =
+                resolvedCaps?.hasCapability(NetworkCapabilities.NET_CAPABILITY_NOT_METERED) == false
+
+            val previous = SingBoxManager.lastDefaultInterface
+            SingBoxManager.lastDefaultInterface =
+                SingBoxManager.DefaultInterfaceInfo(interfaceName, index, isExpensive)
+            if (previous?.name != interfaceName || previous.index != index) {
+                Log.i(TAG, "Default interface: $interfaceName (index=$index)")
             }
             try {
-                cm.registerDefaultNetworkCallback(SingBoxManager.networkCallback!!)
-            } catch (e: Exception) {
-                Log.e(TAG, "registerDefaultNetworkCallback failed", e)
-            }
+                SingBoxManager.currentVpnService?.setUnderlyingNetworks(arrayOf(resolved))
+            } catch (_: Exception) {}
+            listener.updateDefaultInterface(interfaceName, index, isExpensive, false)
+        } catch (e: Exception) {
+            Log.e(TAG, "updateDefaultInterface failed", e)
         }
     }
 
-    override fun closeDefaultInterfaceMonitor(listener: InterfaceUpdateListener?) {
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.N) {
-            val cm = (SingBoxManager.currentVpnService ?: SingBoxManager.appContext)
-                ?.getSystemService(Context.CONNECTIVITY_SERVICE) as? ConnectivityManager ?: return
-            SingBoxManager.networkCallback?.let {
-                try {
-                    cm.unregisterNetworkCallback(it)
-                } catch (e: Exception) {
-                    Log.e(TAG, "unregisterNetworkCallback failed", e)
-                }
+    private fun resolveUnderlyingNetwork(cm: ConnectivityManager): Network? {
+        // Public API exposes no underlying networks for a VPN, so the best validated
+        // physical network is used as its upstream
+        var best: Network? = null
+        var bestRank = -1
+        for (candidate in cm.allNetworks) {
+            val caps = cm.getNetworkCapabilities(candidate) ?: continue
+            if (!caps.hasCapability(NetworkCapabilities.NET_CAPABILITY_NOT_VPN)) continue
+            if (!caps.hasCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET)) continue
+            val transportRank = when {
+                caps.hasTransport(NetworkCapabilities.TRANSPORT_ETHERNET) -> 4
+                caps.hasTransport(NetworkCapabilities.TRANSPORT_WIFI) -> 3
+                caps.hasTransport(NetworkCapabilities.TRANSPORT_CELLULAR) -> 2
+                else -> 1
             }
-            SingBoxManager.networkCallback = null
+            val rank = (if (caps.hasCapability(NetworkCapabilities.NET_CAPABILITY_VALIDATED)) 10 else 0) +
+                transportRank
+            if (rank > bestRank) {
+                bestRank = rank
+                best = candidate
+            }
+        }
+        return best
+    }
+
+    override fun closeDefaultInterfaceMonitor(listener: InterfaceUpdateListener?) {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.N) return
+        val target = listener ?: return
+        val cm = (SingBoxManager.currentVpnService ?: SingBoxManager.appContext)
+            ?.getSystemService(Context.CONNECTIVITY_SERVICE) as? ConnectivityManager ?: return
+        SingBoxManager.unregisterNetworkCallback(target)?.let {
+            try {
+                cm.unregisterNetworkCallback(it)
+            } catch (e: Exception) {
+                Log.e(TAG, "unregisterNetworkCallback failed", e)
+            }
         }
     }
 
@@ -464,6 +535,7 @@ internal class FlarePlatformInterface : PlatformInterface {
     }
     override fun startNeighborMonitor(listener: NeighborUpdateListener?) {}
     override fun tailscaleHostname(): String = ""
+    override fun underAppStore(): Boolean = false
     override fun underNetworkExtension(): Boolean = false
     override fun usePlatformAutoDetectInterfaceControl(): Boolean = true
     override fun usePlatformBridge(): Boolean = false

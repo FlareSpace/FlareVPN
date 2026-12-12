@@ -17,6 +17,7 @@ import flare.client.app.data.model.PingState
 import flare.client.app.data.model.ProfileSummary
 import flare.client.app.data.model.SubscriptionEntity
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
 import flare.client.app.ui.i18n.I18n
 
 @Composable
@@ -45,12 +46,18 @@ fun ProfileList(
     onSubscriptionMerge: (Long) -> Unit,
     hazeState: dev.chrisbanes.haze.HazeState? = null
 ) {
-    val showTop by remember { derivedStateOf { listState.canScrollBackward } }
+    val topFadeRampPx = with(LocalDensity.current) { 32.dp.toPx() }
+    val topFraction by remember(topFadeRampPx) {
+        derivedStateOf {
+            if (listState.firstVisibleItemIndex > 0) 1f
+            else (listState.firstVisibleItemScrollOffset / topFadeRampPx).coerceIn(0f, 1f)
+        }
+    }
     val showBottom by remember { derivedStateOf { listState.canScrollForward } }
     LazyColumn(
         modifier = Modifier
             .fillMaxSize()
-            .fadingEdge(showTop = showTop, showBottom = showBottom),
+            .fadingEdge(topFraction = topFraction, showBottom = showBottom),
         state = listState,
         contentPadding = PaddingValues(bottom = 120.dp)
     ) {

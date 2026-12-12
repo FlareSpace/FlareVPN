@@ -14,8 +14,6 @@ import androidx.compose.animation.core.EaseOutQuad
 import androidx.compose.animation.core.EaseOutCubic
 import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.foundation.background
-import androidx.compose.foundation.border
-import androidx.compose.ui.graphics.Brush
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.awaitEachGesture
@@ -34,6 +32,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.requiredWidth
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Icon
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -46,12 +45,18 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.draw.drawWithCache
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Rect
+import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.nativeCanvas
+import androidx.compose.ui.graphics.drawOutline
+import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.drawscope.drawIntoCanvas
+import androidx.compose.ui.graphics.drawscope.withTransform
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.platform.LocalContext
@@ -62,7 +67,6 @@ import androidx.compose.runtime.derivedStateOf
 import dev.chrisbanes.haze.HazeInput
 import dev.chrisbanes.haze.blur.HazeBlurStyle
 import dev.chrisbanes.haze.blur.hazeBlur
-import dev.chrisbanes.haze.glass.ContinuousRoundedCornerShape
 import flare.client.app.R
 import kotlinx.coroutines.launch
 import kotlin.math.abs
@@ -134,26 +138,28 @@ fun Modifier.bottomNavSoftShadow(
 
 
 
-private val NavPanelHeight = 56.dp
-private val NavPanelCorner = 26.dp
+internal val NavPanelHeight = 56.dp
+internal val NavPanelGap = 2.dp
+private val NavPanelCorner = 28.dp
 
-private fun navPanelRimBrush(isDark: Boolean): Brush = Brush.verticalGradient(
-    colorStops = if (isDark) {
-        arrayOf(
-            0f to Color.White.copy(alpha = 0.12f),
-            0.3f to Color.White.copy(alpha = 0.05f),
-            0.7f to Color.White.copy(alpha = 0.04f),
-            1f to Color.White.copy(alpha = 0.08f)
-        )
-    } else {
-        arrayOf(
-            0f to Color.White.copy(alpha = 0.4f),
-            0.3f to Color.White.copy(alpha = 0.16f),
-            0.7f to Color.White.copy(alpha = 0.12f),
-            1f to Color.White.copy(alpha = 0.18f)
-        )
+private fun Modifier.navPanelRim(isDark: Boolean, shape: Shape): Modifier = drawWithCache {
+    val strokeWidth = 0.75.dp.toPx()
+    val innerSize = Size(
+        width = (size.width - strokeWidth).coerceAtLeast(0f),
+        height = (size.height - strokeWidth).coerceAtLeast(0f)
+    )
+    val outline = shape.createOutline(innerSize, layoutDirection, this)
+    val stroke = Stroke(strokeWidth)
+    val brush = glassRimBrush(isDark)
+
+    onDrawWithContent {
+        drawContent()
+        withTransform({ translate(strokeWidth / 2f, strokeWidth / 2f) }) {
+            drawOutline(outline, brush = brush, style = stroke)
+        }
     }
-)
+}
+
 
 @Composable
 fun FlareBottomNav(
@@ -174,7 +180,7 @@ fun FlareBottomNav(
     val isDarkTheme = FlareTheme.colors.isDark
     val isBlurEnabled = FlareTheme.effects.isBlurEnabled
     val haze = hazeState
-    val panelShape = remember { ContinuousRoundedCornerShape(NavPanelCorner) }
+    val panelShape = remember { RoundedCornerShape(NavPanelCorner) }
     
     
     var isReady by remember { mutableStateOf(false) }
@@ -277,7 +283,7 @@ fun FlareBottomNav(
         Box(
             modifier = Modifier
                 .align(Alignment.BottomCenter)
-                .padding(bottom = 2.dp)
+                .padding(bottom = NavPanelGap)
                 .width(currentWidthDp)
                 .height(NavPanelHeight)
                 .graphicsLayer {
@@ -290,14 +296,10 @@ fun FlareBottomNav(
             Box(
                 modifier = Modifier
                     .matchParentSize()
-                    .border(
-                        width = 0.5.dp,
-                        brush = navPanelRimBrush(isDarkTheme),
-                        shape = panelShape
-                    )
+                    .navPanelRim(isDarkTheme, panelShape)
                     .flareGlass(
                         isDark = isDarkTheme,
-                        radius = 26f,
+                        radius = NavPanelCorner.value,
                         intensity = 1.6f,
                         index = 1.5f,
                         glassHeight = 0.5f,
@@ -353,7 +355,7 @@ fun FlareBottomNav(
             Box(
                 modifier = Modifier
                     .align(Alignment.BottomCenter)
-                    .padding(bottom = 2.dp)
+                    .padding(bottom = NavPanelGap)
                     .size(NavPanelHeight)
                     .graphicsLayer { 
                         alpha = arrowAlpha

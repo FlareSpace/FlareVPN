@@ -1105,6 +1105,11 @@ object ClipboardParser {
                     }
                     val modeVal = params["mode"] ?: "auto"
                     put("mode", modeVal)
+                    params["extra"]?.takeIf { it.isNotBlank() }?.let { raw ->
+                        try {
+                            put("extra", JSONObject(raw))
+                        } catch (_: Exception) {}
+                    }
                 })
             }
             "quic" -> {

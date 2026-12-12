@@ -573,12 +573,6 @@ class MainActivity : AppCompatActivity() {
                         settingsViewModel.composeMuxPadding = enabled
                         showSettingsNotification()
                     },
-                    onTunStackClick = { stack ->
-                        settings.tunStack = stack
-                        settingsViewModel.composeTunStack = stack
-                        showSettingsNotification()
-                    },
-
                     onPingStyleClick = { style ->
                         settings.pingStyle = style
                         settingsViewModel.composePingStyle = style

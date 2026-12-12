@@ -1,28 +1,30 @@
 [versions]
-agp = "9.2.1"
-kotlin = "2.4.0"
-coreKtx = "1.19.0"
-appcompat = "1.7.1"
+agp = "9.5.3"
+kotlin = "2.5.0"
+coreKtx = "1.19.1"
+appcompat = "1.8.0"
 material = "1.14.0"
-constraintlayout = "2.2.1"
+constraintlayout = "2.2.2"
 recyclerview = "1.4.0"
-lifecycle = "2.11.0"
-room = "2.8.4"
+lifecycle = "2.11.1"
+room = "2.8.5"
 coroutines = "1.11.0"
-okhttp = "5.4.0"
-gson = "2.14.0"
+okhttp = "5.5.1"
+gson = "2.15.0"
 activity = "1.13.0"
-fragment = "1.8.9"
-sshj = "0.40.0"
-bouncycastle = "1.84"
-composeBom = "2026.06.00"
+fragment = "1.9.1"
+sshj = "0.50.0"
+bouncycastle = "1.87"
+composeBom = "2026.12.00"
 zxing = "3.5.4"
 haze = "2.2.0"
 activityCompose = "1.13.0"
-navigationCompose = "2.9.8"
+navigationCompose = "2.10.2"
 mlkitBarcode = "17.3.0"
-camerax = "1.6.1"
-coil = "3.5.0"
+camerax = "1.7.0"
+coil = "3.7.0"
+junit = "4.13.2"
+json = "20260814"
 
 [libraries]
 core-ktx = { group = "androidx.core", name = "core-ktx", version.ref = "coreKtx" }
@@ -63,7 +65,10 @@ camera-core = { group = "androidx.camera", name = "camera-core", version.ref = "
 camera-camera2 = { group = "androidx.camera", name = "camera-camera2", version.ref = "camerax" }
 camera-lifecycle = { group = "androidx.camera", name = "camera-lifecycle", version.ref = "camerax" }
 camera-view = { group = "androidx.camera", name = "camera-view", version.ref = "camerax" }
-coil-compose = { group = "io.coil-kt", name = "coil-compose", version.ref = "coil" }
+coil-compose = { group = "io.coil-kt.coil3", name = "coil-compose", version.ref = "coil" }
+coil-network-okhttp = { group = "io.coil-kt.coil3", name = "coil-network-okhttp", version.ref = "coil" }
+junit = { group = "junit", name = "junit", version.ref = "junit" }
+json = { group = "org.json", name = "json", version.ref = "json" }
 
 
 [plugins]
@@ -71,4 +76,4 @@ android-application = { id = "com.android.application", version.ref = "agp" }
 kotlin-android = { id = "org.jetbrains.kotlin.android", version.ref = "kotlin" }
 kotlin-kapt = { id = "org.jetbrains.kotlin.kapt", version.ref = "kotlin" }
 kotlin-compose = { id = "org.jetbrains.kotlin.plugin.compose", version.ref = "kotlin" }
-ksp = { id = "com.google.devtools.ksp", version = "2.3.8" }
+ksp = { id = "com.google.devtools.ksp", version = "2.3.15" }

@@ -75,20 +75,19 @@ class SettingsManager(private val context: Context) {
 
     var tunStack: String
         get() {
-            if (!prefs.getBoolean("tun_stack_migrated_1_14", false)) {
-                val current = prefs.getString("tun_stack", null)
-                if (current == null || current == "mixed" || current == "system") {
-                    prefs.edit().putString("tun_stack", "gvisor").putBoolean("tun_stack_migrated_1_14", true).apply()
-                    return "gvisor"
-                }
-                prefs.edit().putBoolean("tun_stack_migrated_1_14", true).apply()
+            if (!prefs.getBoolean("tun_stack_forced_gvisor", false)) {
+                prefs.edit()
+                    .putString("tun_stack", "gvisor")
+                    .putBoolean("tun_stack_forced_gvisor", true)
+                    .apply()
+                return "gvisor"
             }
             return prefs.getString("tun_stack", "gvisor") ?: "gvisor"
         }
         set(value) {
             prefs.edit()
                 .putString("tun_stack", value)
-                .putBoolean("tun_stack_migrated_1_14", true)
+                .putBoolean("tun_stack_forced_gvisor", true)
                 .apply()
         }
 

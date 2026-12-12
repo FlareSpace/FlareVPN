@@ -252,9 +252,12 @@ fun BasicSettingsScreen(
                                 title = I18n.strings.settings_label_core_log_level,
                                 value = coreLogLevel,
                                 menuItems = logLevelOptions.mapIndexed { i, level ->
-                                    flare.client.app.util.GlassUtils.MenuItem(i, level.replaceFirstChar { it.uppercase() }) {
-                                        onLogLevelClick(level)
-                                    }
+                                    flare.client.app.util.GlassUtils.MenuItem(
+                                        i,
+                                        level.replaceFirstChar { it.uppercase() },
+                                        selected = level == coreLogLevel,
+                                        onClick = { onLogLevelClick(level) }
+                                    )
                                 },
                                 hazeState = hazeState,
                                 accentColor = accentColor,
@@ -300,9 +303,12 @@ fun BasicSettingsScreen(
                                 title = I18n.strings.settings_label_best_profile_only_connected,
                                 value = if (isBestProfileOnlyConnected) I18n.strings.option_yes else I18n.strings.option_no,
                                 menuItems = bestProfileOnlyConnectedOptions.mapIndexed { i, opt ->
-                                    flare.client.app.util.GlassUtils.MenuItem(i, opt.first) {
-                                        onBestProfileOnlyConnectedClick(opt.second)
-                                    }
+                                    flare.client.app.util.GlassUtils.MenuItem(
+                                        i,
+                                        opt.first,
+                                        selected = opt.second == isBestProfileOnlyConnected,
+                                        onClick = { onBestProfileOnlyConnectedClick(opt.second) }
+                                    )
                                 },
                                 hazeState = hazeState,
                                 accentColor = accentColor,
@@ -346,9 +352,12 @@ fun BasicSettingsScreen(
                             title = I18n.strings.settings_label_update_frequency,
                             value = displayValue,
                             menuItems = updateFrequencyOptions.mapIndexed { i, opt ->
-                                flare.client.app.util.GlassUtils.MenuItem(i, opt.first) {
-                                    onUpdateFrequencyClick(opt.second)
-                                }
+                                flare.client.app.util.GlassUtils.MenuItem(
+                                    i,
+                                    opt.first,
+                                    selected = opt.second == updateFrequency,
+                                    onClick = { onUpdateFrequencyClick(opt.second) }
+                                )
                             },
                             hazeState = hazeState,
                             accentColor = accentColor,

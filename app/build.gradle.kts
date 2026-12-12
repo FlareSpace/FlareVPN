@@ -10,6 +10,7 @@ layout.buildDirectory.set(file("build"))
 android {
     namespace = "flare.client.app"
     compileSdk = 37
+    compileSdkMinor = 2
 
     val localProperties = Properties().apply {
         val localPropertiesFile = rootProject.file("local.properties")
@@ -21,8 +22,8 @@ android {
         applicationId = "flare.client.app"
         minSdk = 26
         targetSdk = 36
-        versionCode = 40
-        versionName = "1.3.14"
+        versionCode = 42
+        versionName = "1.4.0"
 
         ndk {
             abiFilters.addAll(listOf("armeabi-v7a", "arm64-v8a"))
@@ -91,6 +92,11 @@ android {
         }
         resources {
             excludes += "/META-INF/versions/9/OSGI-INF/MANIFEST.MF"
+            excludes += "/META-INF/LICENSE.md"
+            excludes += "/META-INF/NOTICE.md"
+            excludes += "/META-INF/*.RSA"
+            excludes += "/META-INF/*.SF"
+            excludes += "/META-INF/*.DSA"
         }
     }
 
@@ -137,9 +143,9 @@ dependencies {
     implementation(libs.haze.materials)
     implementation(libs.haze.glass)
     implementation(libs.navigation.compose)
-    implementation("io.coil-kt.coil3:coil-compose:3.5.0")
-    implementation("io.coil-kt.coil3:coil-network-okhttp:3.5.0")
+    implementation(libs.coil.compose)
+    implementation(libs.coil.network.okhttp)
     implementation(fileTree(mapOf("dir" to "libs", "include" to listOf("*.aar"))))
-    testImplementation("junit:junit:4.13.2")
-    testImplementation("org.json:json:20240303")
+    testImplementation(libs.junit)
+    testImplementation(libs.json)
 }

@@ -156,9 +156,12 @@ fun SubscriptionsScreen(
                         title = I18n.strings.settings_label_user_agent,
                         value = displayedUaValue,
                         menuItems = (standardUserAgents + "custom").mapIndexed { i, agent ->
-                            flare.client.app.util.GlassUtils.MenuItem(i, agent) {
-                                onUserAgentClick(agent)
-                            }
+                            flare.client.app.util.GlassUtils.MenuItem(
+                                i,
+                                agent,
+                                selected = agent == displayedUaValue,
+                                onClick = { onUserAgentClick(agent) }
+                            )
                         },
                         hazeState = hazeState,
                         accentColor = accentColor,

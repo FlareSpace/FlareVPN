@@ -30,7 +30,7 @@ import flare.client.app.data.model.DisplayItem
 import flare.client.app.ui.components.FlareSectionHeader
 import flare.client.app.ui.components.FlareSettingsItem
 import flare.client.app.ui.components.FlareHomeBackground
-import flare.client.app.ui.components.FlareTopBar
+import flare.client.app.ui.components.FlareSubScreenTopBar
 import flare.client.app.ui.theme.FlareTheme
 
 
@@ -72,7 +72,7 @@ fun SettingsScreen(
                     .background(Color.Transparent)
                     .verticalScroll(scrollState)
                     .statusBarsPadding()
-                    .padding(top = 67.dp, bottom = 112.dp)
+                    .padding(top = 56.dp, bottom = 112.dp)
                     .padding(horizontal = 20.dp)
             ) {
                 FlareSectionHeader(text = strings.settings_header_vpn)
@@ -166,10 +166,15 @@ fun SettingsScreen(
         }
 
         
-        FlareTopBar(
+        FlareSubScreenTopBar(
             title = strings.settings_title,
             hazeState = hazeState,
-            scrollState = scrollState
+            scrollState = scrollState,
+            titleOffsetY = 4.dp,
+            topPadding = 2.dp,
+            bottomPadding = 6.dp,
+            collapsedHeight = 36.dp,
+            expandedHeight = 44.dp
         )
     }
 }

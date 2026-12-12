@@ -16,8 +16,10 @@ import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.*
 import androidx.compose.ui.focus.onFocusChanged
+import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.GenericShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.KeyboardOptions
@@ -55,6 +57,7 @@ import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.nativeCanvas
 import androidx.compose.ui.graphics.drawscope.drawIntoCanvas
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.layout.layout
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.Font
@@ -63,10 +66,17 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.unit.IntOffset
+import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.graphics.asComposeRenderEffect
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.platform.LocalDensity
+import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
+import kotlin.math.roundToInt
+import kotlin.math.max
+import kotlin.math.min
 import dev.chrisbanes.haze.HazeInput
 import dev.chrisbanes.haze.HazeState
 import dev.chrisbanes.haze.blur.HazeBlurStyle
@@ -88,6 +98,8 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.geometry.CornerRadius
+import androidx.compose.ui.util.lerp
+import androidx.compose.ui.geometry.RoundRect
 
 
 
@@ -213,7 +225,12 @@ fun FlareSubScreenTopBar(
     lazyListState: LazyListState? = null,
     onBack: (() -> Unit)? = null,
     subtitle: @Composable (() -> Unit)? = null,
-    actions: @Composable (RowScope.() -> Unit)? = null
+    actions: @Composable (RowScope.() -> Unit)? = null,
+    titleOffsetY: androidx.compose.ui.unit.Dp = 0.dp,
+    topPadding: androidx.compose.ui.unit.Dp = 4.dp,
+    bottomPadding: androidx.compose.ui.unit.Dp = 12.dp,
+    collapsedHeight: androidx.compose.ui.unit.Dp = if (subtitle != null) 56.dp else 48.dp,
+    expandedHeight: androidx.compose.ui.unit.Dp = if (subtitle != null) 80.dp else 64.dp
 ) {
     val isDark = FlareTheme.colors.isDark
     
@@ -258,11 +275,19 @@ fun FlareSubScreenTopBar(
             }
             
             val density = LocalDensity.current
-            val maxScrollPx = with(density) { 48.dp.toPx() }
-            val scrollProgress = (scrollOffset / maxScrollPx).coerceIn(0f, 1f)
+            val maxScrollPx = with(density) { 72.dp.toPx() }
+            val targetProgress = (scrollOffset / maxScrollPx).coerceIn(0f, 1f)
 
-            val collapsedHeight = if (subtitle != null) 56.dp else 48.dp
-            val expandedHeight = if (subtitle != null) 80.dp else 64.dp
+            // Smoothing scroll-linked collapse so flings and list index jumps do not snap the header
+            val scrollProgress by animateFloatAsState(
+                targetValue = targetProgress,
+                animationSpec = spring(
+                    dampingRatio = Spring.DampingRatioNoBouncy,
+                    stiffness = Spring.StiffnessMediumLow
+                ),
+                label = "topBarScrollProgress"
+            )
+
             val currentHeight = expandedHeight - (expandedHeight - collapsedHeight) * scrollProgress
 
             val expandedFontSize = if (subtitle != null) 22f else 24f
@@ -316,7 +341,7 @@ fun FlareSubScreenTopBar(
                         }
                     )
                     .statusBarsPadding()
-                    .padding(top = 4.dp, bottom = 12.dp)
+                    .padding(top = topPadding, bottom = bottomPadding)
                     .height(currentHeight)
             ) {
                 if (onBack != null) {
@@ -335,7 +360,7 @@ fun FlareSubScreenTopBar(
                         modifier = Modifier
                             .align(Alignment.CenterStart)
                             .padding(start = 16.dp)
-                            .size(48.dp)
+                            .size(currentHeight.coerceAtMost(48.dp))
                             .graphicsLayer {
                                 scaleX = scale
                                 scaleY = scale
@@ -352,22 +377,8 @@ fun FlareSubScreenTopBar(
                             modifier = Modifier
                                 .matchParentSize()
                                 .border(
-                                    width = if (isDark) 0.5.dp else 1.dp,
-                                    brush = if (isDark) {
-                                        Brush.verticalGradient(
-                                            colors = listOf(
-                                                Color.White.copy(alpha = 0.15f),
-                                                Color.Transparent
-                                            )
-                                        )
-                                    } else {
-                                        Brush.verticalGradient(
-                                            colors = listOf(
-                                                Color.White.copy(alpha = 0.65f),
-                                                Color(0x09000000)
-                                            )
-                                        )
-                                    },
+                                    width = 0.5.dp,
+                                    brush = glassRimBrush(isDark),
                                     shape = CircleShape
                                 )
                                 .flareGlass(
@@ -377,7 +388,8 @@ fun FlareSubScreenTopBar(
                                     index = 1.5f,
                                     glassHeight = 0.5f,
                                     thickness = 5f,
-                                    hasOutline = false
+                                    hasOutline = false,
+                                    rimIntensity = 0.2f
                                 )
                                 .then(
                                     if (flare.client.app.ui.theme.FlareTheme.effects.isBlurEnabled) {
@@ -418,6 +430,7 @@ fun FlareSubScreenTopBar(
                 Box(
                     modifier = Modifier
                         .align(Alignment.Center)
+                        .offset(y = -titleOffsetY)
                         .height(currentHeight)
                         .fillMaxWidth()
                         .padding(start = startPadding, end = endPadding),
@@ -451,18 +464,25 @@ fun FlareSubScreenTopBar(
                                 overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis,
                                 textAlign = TextAlign.Center
                             )
-                            if (scrollProgress < 0.95f) {
-                                Spacer(modifier = Modifier.height((4 * (1f - scrollProgress)).dp))
-                                Box(
-                                    modifier = Modifier
-                                        .graphicsLayer {
-                                            alpha = 1f - scrollProgress
-                                            scaleX = 1f - 0.1f * scrollProgress
-                                            scaleY = 1f - 0.1f * scrollProgress
+                            val subtitleVisibility = (1f - scrollProgress).coerceIn(0f, 1f)
+                            Spacer(modifier = Modifier.height((4 * subtitleVisibility).dp))
+                            Box(
+                                modifier = Modifier
+                                    .graphicsLayer {
+                                        alpha = subtitleVisibility
+                                        scaleX = 0.9f + 0.1f * subtitleVisibility
+                                        scaleY = 0.9f + 0.1f * subtitleVisibility
+                                    }
+                                    // Shrinking measured height keeps the title centred while the subtitle fades out
+                                    .layout { measurable, constraints ->
+                                        val placeable = measurable.measure(constraints)
+                                        val height = (placeable.height * subtitleVisibility).roundToInt()
+                                        layout(placeable.width, height) {
+                                            placeable.placeRelative(0, 0)
                                         }
-                                ) {
-                                    subtitle()
-                                }
+                                    }
+                            ) {
+                                subtitle()
                             }
                         }
                     }
@@ -760,29 +780,55 @@ fun FlareGlassTooltip(
     modifier: Modifier = Modifier
 ) {
     var shouldRenderPopup by remember { mutableStateOf(false) }
-    val animProgress = remember { Animatable(0f) }
+    var isClosing by remember { mutableStateOf(false) }
+    var contentSize by remember { mutableStateOf(IntSize.Zero) }
+    val widthProgress = remember { Animatable(0f) }
+    val heightProgress = remember { Animatable(0f) }
+    val measured = contentSize != IntSize.Zero
 
-    LaunchedEffect(expanded) {
+    LaunchedEffect(expanded, measured) {
         if (expanded) {
             shouldRenderPopup = true
-            animProgress.animateTo(
-                targetValue = 1f,
-                animationSpec = spring(
-                    dampingRatio = Spring.DampingRatioLowBouncy,
-                    stiffness = Spring.StiffnessMediumLow
-                )
-            )
-        } else {
-            if (shouldRenderPopup) {
-                animProgress.animateTo(
-                    targetValue = 0f,
-                    animationSpec = spring(
-                        dampingRatio = Spring.DampingRatioNoBouncy,
-                        stiffness = Spring.StiffnessMedium
+            isClosing = false
+            if (!measured) return@LaunchedEffect
+            // The width leads, the height follows, so the capsule unfolds instead of just scaling
+            coroutineScope {
+                launch {
+                    widthProgress.animateTo(
+                        targetValue = 1f,
+                        animationSpec = spring(dampingRatio = 0.78f, stiffness = 438f)
                     )
-                )
-                shouldRenderPopup = false
+                }
+                launch {
+                    delay(20)
+                    heightProgress.animateTo(
+                        targetValue = 1f,
+                        animationSpec = spring(dampingRatio = 0.80f, stiffness = 341f)
+                    )
+                }
             }
+        } else if (shouldRenderPopup) {
+            isClosing = true
+            coroutineScope {
+                launch {
+                    widthProgress.animateTo(
+                        targetValue = 0f,
+                        animationSpec = tween(170, easing = CubicBezierEasing(0.4f, 0f, 0.6f, 1f))
+                    )
+                }
+                launch {
+                    heightProgress.animateTo(
+                        targetValue = 0f,
+                        animationSpec = tween(200, easing = CubicBezierEasing(0.4f, 0f, 0.6f, 1f))
+                    )
+                }
+            }
+            shouldRenderPopup = false
+            isClosing = false
+            widthProgress.snapTo(0f)
+            heightProgress.snapTo(0f)
+            // The next open waits for a fresh measurement instead of reusing the closed size
+            contentSize = IntSize.Zero
         }
     }
 
@@ -798,60 +844,131 @@ fun FlareGlassTooltip(
         ) {
             val isDark = FlareTheme.colors.isDark
             val textColor = FlareTheme.colors.textPrimary
-            val shape = RoundedCornerShape(18.dp)
+            val density = LocalDensity.current
 
-            val scale = 0.3f + 0.7f * animProgress.value
-            val alpha = animProgress.value.coerceIn(0f, 1f)
+            val pw = widthProgress.value.coerceAtLeast(0f)
+            val ph = heightProgress.value.coerceAtLeast(0f)
+            val reveal = max(pw, ph).coerceIn(0f, 1f)
+            val endRadiusPx = with(density) { 18.dp.toPx() }
+
+            val width = contentSize.width.toFloat()
+            val height = contentSize.height.toFloat()
+            val blobPx = with(density) { 32.dp.roundToPx() }
+            val startWidth = min(contentSize.width, blobPx).toFloat()
+            val startHeight = min(contentSize.height, blobPx).toFloat()
+            val startLeft = (width - startWidth) / 2f
+
+            val shapeLeft = lerp(startLeft, 0f, pw)
+            val shapeTop = 0f
+            val shapeRight = lerp(startLeft + startWidth, width, pw)
+            val shapeBottom = lerp(startHeight, height, ph)
+            val shapeWidth = shapeRight - shapeLeft
+            val shapeHeight = shapeBottom - shapeTop
+            val radius = lerp(startHeight / 2f, endRadiusPx, ph.coerceIn(0f, 1f))
+                .coerceAtMost(min(shapeWidth, shapeHeight).coerceAtLeast(0f) / 2f)
+
+            val glassAlpha = (reveal / 0.25f).coerceIn(0f, 1f)
+            val textAlpha = when {
+                !measured -> 0f
+                isClosing -> smoothstep(0.5f, 0.95f, reveal)
+                else -> smoothstep(0.25f, 0.75f, reveal)
+            }
+
+            val clipShape = remember(shapeLeft, shapeTop, shapeRight, shapeBottom, radius) {
+                GenericShape { _, _ ->
+                    addRoundRect(
+                        RoundRect(
+                            left = shapeLeft,
+                            top = shapeTop,
+                            right = shapeRight,
+                            bottom = shapeBottom,
+                            cornerRadius = CornerRadius(radius, radius)
+                        )
+                    )
+                }
+            }
 
             Box(
                 modifier = modifier
                     .padding(horizontal = 24.dp, vertical = 8.dp)
                     .widthIn(max = 280.dp)
-                    .graphicsLayer {
-                        this.alpha = alpha
-                        this.scaleX = scale
-                        this.scaleY = scale
-                    }
-                    .clip(shape)
-            ) {
-                Box(
-                    modifier = Modifier
-                        .matchParentSize()
-                        .flareGlass(
-                            isDark = isDark,
-                            radius = 18f,
-                            intensity = 1.6f,
-                            index = 1.5f,
-                            glassHeight = 0.1f
-                        )
-                        .let {
-                            if (hazeState != null) {
-                                it.background(if (flare.client.app.ui.theme.FlareTheme.effects.isBlurEnabled) androidx.compose.ui.graphics.Color.Transparent else flare.client.app.ui.theme.FlareTheme.colors.bgItem.copy(alpha = 0.95f))
-                                    .let { modifier ->
-                                        if (flare.client.app.ui.theme.FlareTheme.effects.isBlurEnabled) {
-                                            modifier.hazeBlur(
-                                                input = HazeInput.Sources(hazeState),
-                                                style = HazeBlurStyle { blurRadius(3.dp) }
-                                            )
-                                        } else modifier
-                                    }
-                            } else {
-                                it.background(
-                                    if (isDark) Color(0x661A1C1E) else Color(0x99FFFFFF)
-                                )
-                            }
+                    .onSizeChanged {
+                        if (contentSize != it) {
+                            contentSize = it
                         }
-                )
-                
+                    }
+                    .graphicsLayer {
+                        alpha = if (measured) 1f else 0f
+                        clip = true
+                        this.shape = clipShape
+                    }
+            ) {
+                if (shapeWidth > 0f && shapeHeight > 0f) {
+                    val glassRadiusDp = radius / density.density
+                    Box(
+                        modifier = Modifier
+                            .offset { IntOffset(shapeLeft.roundToInt(), shapeTop.roundToInt()) }
+                            .size(with(density) { shapeWidth.toDp() }, with(density) { shapeHeight.toDp() })
+                            .graphicsLayer { alpha = glassAlpha }
+                    ) {
+                        Box(
+                            modifier = Modifier
+                                .matchParentSize()
+                                .flareGlass(
+                                    isDark = isDark,
+                                    radius = glassRadiusDp,
+                                    intensity = 1.6f,
+                                    index = 1.5f,
+                                    glassHeight = 0.1f
+                                )
+                                .let {
+                                    if (hazeState != null) {
+                                        it.background(if (flare.client.app.ui.theme.FlareTheme.effects.isBlurEnabled) androidx.compose.ui.graphics.Color.Transparent else flare.client.app.ui.theme.FlareTheme.colors.bgItem.copy(alpha = 0.95f))
+                                            .let { modifier ->
+                                                if (flare.client.app.ui.theme.FlareTheme.effects.isBlurEnabled) {
+                                                    modifier.hazeBlur(
+                                                        input = HazeInput.Sources(hazeState),
+                                                        style = HazeBlurStyle { blurRadius(3.dp) }
+                                                    )
+                                                } else modifier
+                                            }
+                                    } else {
+                                        it.background(
+                                            if (isDark) Color(0x661A1C1E) else Color(0x99FFFFFF)
+                                        )
+                                    }
+                                }
+                        )
+
+                        // Rim is drawn outside the glass render effect, which would otherwise refract it away
+                        Box(
+                            modifier = Modifier
+                                .matchParentSize()
+                                .border(
+                                    width = 1.dp / density.density,
+                                    brush = glassRimBrush(isDark, alpha = 0.65f),
+                                    shape = RoundedCornerShape(glassRadiusDp)
+                                )
+                        )
+                    }
+                }
+
                 Text(
                     text = text,
                     fontFamily = GeologicaRegular,
                     fontSize = 14.sp,
                     color = textColor,
                     lineHeight = 20.sp,
-                    modifier = Modifier.padding(horizontal = 16.dp, vertical = 14.dp)
+                    modifier = Modifier
+                        .padding(horizontal = 16.dp, vertical = 14.dp)
+                        .graphicsLayer { alpha = textAlpha }
                 )
             }
         }
     }
+}
+
+private fun smoothstep(from: Float, to: Float, value: Float): Float {
+    val t = ((value - from) / (to - from)).coerceIn(0f, 1f)
+    return t * t * (3f - 2f * t)
 }

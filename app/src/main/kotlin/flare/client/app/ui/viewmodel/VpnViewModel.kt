@@ -38,7 +38,7 @@ class VpnViewModel(application: Application) : AndroidViewModel(application) {
         ProfileRepository(db.profileDao(), db.subscriptionDao())
     }
 
-    enum class ConnectionState { DISCONNECTED, CONNECTING, CONNECTED, DISCONNECTING }
+    enum class ConnectionState { DISCONNECTED, CONNECTING, CONNECTED, RECONNECTING, DISCONNECTING }
 
     private val _connectionState = MutableStateFlow(ConnectionState.DISCONNECTED)
     val connectionState: StateFlow<ConnectionState> = _connectionState.asStateFlow()
@@ -63,11 +63,14 @@ class VpnViewModel(application: Application) : AndroidViewModel(application) {
         override fun onReceive(context: Context, intent: Intent) {
             if (intent.action == FlareVpnService.BROADCAST_STATE) {
                 val connected = intent.getBooleanExtra(FlareVpnService.EXTRA_CONNECTED, false)
+                val protected = intent.getBooleanExtra(FlareVpnService.EXTRA_PROTECTED, false)
                 val hasError = intent.getBooleanExtra(FlareVpnService.EXTRA_ERROR, false)
                 val permissionRequired = intent.getBooleanExtra(FlareVpnService.EXTRA_PERMISSION_REQUIRED, false)
 
                 if (connected) {
                     _connectionState.value = ConnectionState.CONNECTED
+                } else if (protected) {
+                    _connectionState.value = ConnectionState.RECONNECTING
                 } else {
                     if (_connectionState.value == ConnectionState.CONNECTING && !hasError) {
                         return
@@ -119,6 +122,8 @@ class VpnViewModel(application: Application) : AndroidViewModel(application) {
 
         if (flare.client.app.singbox.SingBoxManager.isRunning) {
             _connectionState.value = ConnectionState.CONNECTED
+        } else if (flare.client.app.singbox.SingBoxManager.isProtected) {
+            _connectionState.value = ConnectionState.RECONNECTING
         }
 
         viewModelScope.launch {
@@ -126,7 +131,9 @@ class VpnViewModel(application: Application) : AndroidViewModel(application) {
             
             val selected = repository.getSelectedProfile()?.id
             _selectedProfileId.value = selected
-            val shouldAutostart = settings.isAutostartEnabled && !flare.client.app.singbox.SingBoxManager.isRunning
+            val shouldAutostart = settings.isAutostartEnabled &&
+                !flare.client.app.singbox.SingBoxManager.isRunning &&
+                !flare.client.app.singbox.SingBoxManager.isProtected
             if (shouldAutostart && selected != null) {
                 delay(500)
                 startVpn()
@@ -176,7 +183,9 @@ class VpnViewModel(application: Application) : AndroidViewModel(application) {
                 Log.e("VpnViewModel", "Failed to update widget: ${e.message}")
             }
 
-            if (_connectionState.value == ConnectionState.CONNECTED || _connectionState.value == ConnectionState.CONNECTING) {
+            if (_connectionState.value == ConnectionState.CONNECTED ||
+                _connectionState.value == ConnectionState.CONNECTING ||
+                _connectionState.value == ConnectionState.RECONNECTING) {
                 delay(300)
                 startVpn()
             }

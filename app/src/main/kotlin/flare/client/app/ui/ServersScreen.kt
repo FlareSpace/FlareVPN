@@ -167,7 +167,7 @@ fun ServersScreen(
                     .background(Color.Transparent)
                     .verticalScroll(scrollState)
                     .statusBarsPadding()
-                    .padding(top = 67.dp, bottom = 112.dp)
+                    .padding(top = 56.dp, bottom = 112.dp)
                     .padding(horizontal = 20.dp)
             ) {
                 
@@ -573,12 +573,15 @@ fun ServersScreen(
         }
 
         
-        val showBackButton = currentStep != WizardStep.CARDS || selectedServerType != null
-        FlareTopBar(
+        FlareSubScreenTopBar(
             title = I18n.strings.label_servers,
             hazeState = hazeState,
             scrollState = scrollState,
-            onBack = if (showBackButton) onBack else null
+            titleOffsetY = 4.dp,
+            topPadding = 2.dp,
+            bottomPadding = 6.dp,
+            collapsedHeight = 36.dp,
+            expandedHeight = 44.dp
         )
         
         

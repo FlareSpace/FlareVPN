@@ -25,6 +25,7 @@ import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.Icon
 import androidx.compose.material3.ripple
 import androidx.compose.material3.Text
 import androidx.compose.animation.*
@@ -44,6 +45,7 @@ import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.TransformOrigin
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.window.Popup
 import androidx.compose.ui.window.PopupProperties
 import androidx.compose.ui.Alignment
@@ -112,12 +114,14 @@ fun FlareGlassMenu(
     var isClosing by remember { mutableStateOf(false) }
     var anchorHeightPx by remember { mutableStateOf(0) }
     var menuMeasured by remember { mutableStateOf(false) }
+    var anchorBoundsInWindow by remember { mutableStateOf<IntRect?>(null) }
     val widthProgress = remember { Animatable(0f) }
     val heightProgress = remember { Animatable(0f) }
 
-    // A long-press menu grows out of the touch point, menus attached to a control morph out of that control
+    // Menus attached to a control morph out of that control, a long-press menu unfolds from the touch point
     val anchorMorph = touchOffset == null
-    val morphReady = !anchorMorph || (anchorHeightPx > 0 && menuMeasured)
+    // Attached menus need both measurements, a long-press menu only its own content
+    val morphReady = if (anchorMorph) anchorHeightPx > 0 && menuMeasured else menuMeasured
 
     androidx.compose.runtime.LaunchedEffect(expanded, anchorMorph, anchorHeightPx, menuMeasured) {
         if (expanded) {
@@ -160,12 +164,15 @@ fun FlareGlassMenu(
             isClosing = false
             widthProgress.snapTo(0f)
             heightProgress.snapTo(0f)
+            // The next open measures again instead of reusing the closed layout
+            menuMeasured = false
+            anchorHeightPx = 0
+            anchorBoundsInWindow = null
         }
     }
 
     val overlayState = LocalGlassMenuOverlay.current
     val menuKey = remember { Any() }
-    var anchorBoundsInWindow by remember { mutableStateOf<IntRect?>(null) }
 
     if (shouldRenderPopup && overlayState != null) {
         Box(
@@ -232,6 +239,8 @@ fun FlareGlassMenu(
                             anchorMorph = anchorMorph,
                             maxStartWidth = with(density) { 64.dp.roundToPx() },
                             maxStartHeight = with(density) { 56.dp.roundToPx() },
+                            blobPx = with(density) { 32.dp.roundToPx() },
+                            anchorGap = with(density) { 8.dp.roundToPx() },
                             originHolder = originHolder
                         )
                     } else {
@@ -244,18 +253,16 @@ fun FlareGlassMenu(
                         modifier = modifier,
                         widthProgress = widthProgress.value,
                         heightProgress = heightProgress.value,
-                        anchorMorph = anchorMorph,
                         anchorReady = isReady,
                         isClosing = isClosing,
                         originHolder = originHolder,
                         onDismissRequest = onDismissRequest,
-                        fullBleed = anchorMorph,
-                        menuOffset = if (anchorMorph) computedOffset else IntOffset.Zero,
+                        fullBleed = true,
+                        menuOffset = computedOffset,
                         onMenuSizeChanged = {
                             popupContentSize = it
                             menuMeasured = true
-                        },
-                        outerModifier = if (anchorMorph) Modifier else Modifier.offset { computedOffset }
+                        }
                     )
                 }
             }
@@ -293,6 +300,8 @@ fun FlareGlassMenu(
                         anchorMorph = anchorMorph,
                         maxStartWidth = with(density) { 64.dp.roundToPx() },
                         maxStartHeight = with(density) { 56.dp.roundToPx() },
+                        blobPx = with(density) { 32.dp.roundToPx() },
+                        anchorGap = with(density) { 8.dp.roundToPx() },
                         originHolder = originHolder
                     )
                 }
@@ -313,7 +322,6 @@ fun FlareGlassMenu(
                 modifier = modifier,
                 widthProgress = widthProgress.value,
                 heightProgress = heightProgress.value,
-                anchorMorph = anchorMorph,
                 anchorReady = morphReady,
                 isClosing = isClosing,
                 originHolder = originHolder,
@@ -337,26 +345,33 @@ private fun computeGlassMenuOffset(
     anchorMorph: Boolean,
     maxStartWidth: Int,
     maxStartHeight: Int,
+    blobPx: Int,
+    anchorGap: Int,
     originHolder: TransformOriginHolder
 ): IntOffset {
-    val isLeftShifted: Boolean
-    val isUpShifted: Boolean
     val isCentered = alignment == Alignment.TopCenter || alignment == Alignment.BottomCenter
+    // Wide anchors (rows, fields, full-width buttons) keep the menu outside of themselves,
+    // so it reads as a layer above the screen instead of content inside the card
+    val isWideAnchor = anchorMorph && anchorBounds.width > maxStartWidth
+    var isLeftShifted: Boolean
+    var placedAbove: Boolean
+    var touchX = 0
+    var touchY = 0
     var x: Int
     var y: Int
 
     if (touchOffset != null) {
-        val clickX = anchorBounds.left + touchOffset.x.toInt()
-        val clickY = anchorBounds.top + touchOffset.y.toInt()
+        touchX = anchorBounds.left + touchOffset.x.toInt()
+        touchY = anchorBounds.top + touchOffset.y.toInt()
 
-        isLeftShifted = clickX + popupContentSize.width > windowSize.width - margin
-        isUpShifted = clickY + popupContentSize.height > windowSize.height - margin
+        isLeftShifted = touchX + popupContentSize.width > windowSize.width - margin
+        placedAbove = touchY + popupContentSize.height > windowSize.height - margin
 
-        x = if (isLeftShifted) clickX - popupContentSize.width else clickX
-        y = if (isUpShifted) clickY - popupContentSize.height else clickY
+        x = if (isLeftShifted) touchX - popupContentSize.width else touchX
+        y = if (placedAbove) touchY - popupContentSize.height else touchY
     } else {
         isLeftShifted = alignment == Alignment.TopEnd || alignment == Alignment.CenterEnd || alignment == Alignment.BottomEnd
-        isUpShifted = alignment == Alignment.BottomStart || alignment == Alignment.BottomCenter || alignment == Alignment.BottomEnd
+        val alignmentBottom = alignment == Alignment.BottomStart || alignment == Alignment.BottomCenter || alignment == Alignment.BottomEnd
 
         x = when {
             isCentered -> anchorBounds.center.x - popupContentSize.width / 2
@@ -364,11 +379,22 @@ private fun computeGlassMenuOffset(
             else -> anchorBounds.left
         }
 
-        y = if (isUpShifted) {
-            anchorBounds.top - popupContentSize.height
+        if (isWideAnchor) {
+            val belowY = anchorBounds.bottom + anchorGap
+            val aboveY = anchorBounds.top - popupContentSize.height - anchorGap
+            val fitsBelow = belowY + popupContentSize.height <= windowSize.height - margin
+            val fitsAbove = aboveY >= margin
+            placedAbove = when {
+                fitsBelow -> false
+                fitsAbove -> true
+                // Neither side has room: grow towards the half with more space
+                else -> anchorBounds.center.y > windowSize.height / 2
+            }
+            y = if (placedAbove) aboveY else belowY
         } else {
-            // The menu grows out of the control: its top edge stays on the control's top
-            anchorBounds.top
+            // Narrow controls (icon buttons) grow the menu out of the control itself
+            placedAbove = alignmentBottom
+            y = if (placedAbove) anchorBounds.top - popupContentSize.height else anchorBounds.top
         }
 
         x += offset.x
@@ -383,12 +409,20 @@ private fun computeGlassMenuOffset(
         isLeftShifted -> 1f
         else -> 0f
     }
-    originHolder.pivotY = if (isUpShifted) 1f else 0f
+    originHolder.pivotY = if (placedAbove) 1f else 0f
 
-    if (anchorMorph) {
-        val menuWidth = popupContentSize.width.coerceAtLeast(1)
-        val menuHeight = popupContentSize.height.coerceAtLeast(1)
-        // Wide anchors (rows, fields) morph from the control-sized corner instead of the whole row
+    val menuWidth = popupContentSize.width.coerceAtLeast(1)
+    val menuHeight = popupContentSize.height.coerceAtLeast(1)
+
+    if (touchOffset != null) {
+        // The long-press blob starts centred on the touch point, inside the surface's own coordinates
+        val startWidth = min(menuWidth, blobPx)
+        val startHeight = min(menuHeight, blobPx)
+        originHolder.startScaleX = (startWidth.toFloat() / menuWidth).coerceIn(0.05f, 1f)
+        originHolder.startScaleY = (startHeight.toFloat() / menuHeight).coerceIn(0.05f, 1f)
+        originHolder.startTranslationX = (touchX - x).toFloat() - startWidth / 2f
+        originHolder.startTranslationY = (touchY - y).toFloat() - startHeight / 2f
+    } else if (anchorMorph) {
         val startWidth = anchorBounds.width.coerceAtMost(maxStartWidth).coerceAtLeast(1)
         val startHeight = anchorBounds.height.coerceAtMost(maxStartHeight).coerceAtLeast(1)
         val startLeft = when {
@@ -396,7 +430,12 @@ private fun computeGlassMenuOffset(
             isLeftShifted -> anchorBounds.right - startWidth
             else -> anchorBounds.left
         }
-        val startTop = if (isUpShifted) anchorBounds.bottom - startHeight else anchorBounds.top
+        val startTop = when {
+            // Wide anchors morph from the control-sized corner at their vertical center
+            isWideAnchor -> anchorBounds.center.y - startHeight / 2
+            placedAbove -> anchorBounds.bottom - startHeight
+            else -> anchorBounds.top
+        }
         originHolder.startScaleX = (startWidth.toFloat() / menuWidth).coerceIn(0.05f, 1f)
         originHolder.startScaleY = (startHeight.toFloat() / menuHeight).coerceIn(0.05f, 1f)
         originHolder.startTranslationX = startLeft - x.toFloat()
@@ -418,7 +457,6 @@ private fun FlareGlassMenuSurface(
     modifier: Modifier,
     widthProgress: Float,
     heightProgress: Float,
-    anchorMorph: Boolean,
     anchorReady: Boolean,
     isClosing: Boolean,
     originHolder: TransformOriginHolder,
@@ -450,52 +488,32 @@ private fun FlareGlassMenuSurface(
     val startRight = startLeft + startW
     val startBottom = startTop + startH
 
-    val uniformScale = 0.3f + 0.7f * pw.coerceIn(0f, 1f)
-    val shapeLeft: Float
-    val shapeTop: Float
-    val shapeRight: Float
-    val shapeBottom: Float
-    if (anchorMorph) {
-        shapeLeft = lerp(startLeft, endLeft, pw)
-        shapeTop = lerp(startTop, endTop, ph)
-        shapeRight = lerp(startRight, endRight, pw)
-        shapeBottom = lerp(startBottom, endBottom, ph)
-    } else {
-        val scaledW = menuW * uniformScale
-        val scaledH = menuH * uniformScale
-        shapeLeft = endLeft + (menuW - scaledW) * originHolder.pivotX
-        shapeTop = endTop + (menuH - scaledH) * originHolder.pivotY
-        shapeRight = shapeLeft + scaledW
-        shapeBottom = shapeTop + scaledH
-    }
+    val shapeLeft = lerp(startLeft, endLeft, pw)
+    val shapeTop = lerp(startTop, endTop, ph)
+    val shapeRight = lerp(startRight, endRight, pw)
+    val shapeBottom = lerp(startBottom, endBottom, ph)
     val shapeW = shapeRight - shapeLeft
     val shapeH = shapeBottom - shapeTop
 
     // The rows ride the growing shape from the side it is attached to, as in Telegram's button-to-menu morph
-    val contentScale = if (anchorMorph && menuW > 0f) (shapeW / menuW).coerceAtLeast(0.3f) else 1f
+    val contentScale = if (menuW > 0f) (shapeW / menuW).coerceAtLeast(0.3f) else 1f
     val contentTranslationX = when {
-        !anchorMorph -> 0f
         originHolder.pivotX == 0.5f -> (shapeLeft + shapeRight) / 2f - (endLeft + endRight) / 2f
         originHolder.pivotX > 0.5f -> shapeRight - endRight
         else -> shapeLeft - endLeft
     }
-    val contentTranslationY = if (anchorMorph) shapeTop - endTop else 0f
+    val contentTranslationY = shapeTop - endTop
     val contentAlpha = when {
         !anchorReady -> 0f
-        !anchorMorph -> pw.coerceIn(0f, 1f)
         isClosing -> smoothstep(0.5f, 0.95f, reveal)
         else -> smoothstep(0.25f, 0.75f, reveal)
     }
 
-    val radius = if (anchorMorph) {
-        lerp(startH / 2f, endRadiusPx, ph.coerceIn(0f, 1f))
-            .coerceAtMost(min(shapeW, shapeH).coerceAtLeast(0f) / 2f)
-    } else {
-        endRadiusPx
-    }
+    val radius = lerp(startH / 2f, endRadiusPx, ph.coerceIn(0f, 1f))
+        .coerceAtMost(min(shapeW, shapeH).coerceAtLeast(0f) / 2f)
     val glassRadiusDp = radius / density.density
     // The menu's glass fades in over the control during the first part of the morph
-    val glassAlpha = if (anchorMorph) (reveal / 0.25f).coerceIn(0f, 1f) else reveal
+    val glassAlpha = (reveal / 0.25f).coerceIn(0f, 1f)
 
     val clipShape = remember(shapeLeft, shapeTop, shapeRight, shapeBottom, radius) {
         GenericShape { _, _ ->
@@ -526,33 +544,47 @@ private fun FlareGlassMenuSurface(
                     .offset { IntOffset(shapeLeft.roundToInt(), shapeTop.roundToInt()) }
                     .size(with(density) { shapeW.toDp() }, with(density) { shapeH.toDp() })
                     .graphicsLayer { alpha = glassAlpha }
-                    .flareGlass(
-                        isDark = isDark,
-                        radius = glassRadiusDp,
-                        intensity = 1.6f,
-                        index = 1.5f,
-                        glassHeight = 0.1f,
-                        hasOutline = true,
-                        outlineThickness = 2.0f
-                    )
-                    .let {
-                        if (hazeState != null) {
-                            it.background(if (FlareTheme.effects.isBlurEnabled) Color.Transparent else FlareTheme.colors.bgItem.copy(alpha = 0.95f))
-                                .let { m ->
-                                    if (FlareTheme.effects.isBlurEnabled) {
-                                        m.hazeBlur(
-                                            input = HazeInput.Sources(hazeState),
-                                            style = HazeBlurStyle { blurRadius(5.dp) }
-                                        )
-                                    } else m
-                                }
-                        } else {
-                            it.background(
-                                if (isDark) Color(0x661A1C1E) else Color(0x99FFFFFF)
-                            )
+            ) {
+                Box(
+                    modifier = Modifier
+                        .matchParentSize()
+                        .flareGlass(
+                            isDark = isDark,
+                            radius = glassRadiusDp,
+                            intensity = 1.6f,
+                            index = 1.5f,
+                            glassHeight = 0.1f
+                        )
+                        .let {
+                            if (hazeState != null) {
+                                it.background(if (FlareTheme.effects.isBlurEnabled) Color.Transparent else FlareTheme.colors.bgItem.copy(alpha = 0.95f))
+                                    .let { m ->
+                                        if (FlareTheme.effects.isBlurEnabled) {
+                                            m.hazeBlur(
+                                                input = HazeInput.Sources(hazeState),
+                                                style = HazeBlurStyle { blurRadius(5.dp) }
+                                            )
+                                        } else m
+                                    }
+                            } else {
+                                it.background(
+                                    if (isDark) Color(0x661A1C1E) else Color(0x99FFFFFF)
+                                )
+                            }
                         }
-                    }
-            )
+                )
+
+                // Rim is drawn outside the glass render effect, which would otherwise refract it away
+                Box(
+                    modifier = Modifier
+                        .matchParentSize()
+                        .border(
+                            width = 1.dp / density.density,
+                            brush = glassRimBrush(isDark, alpha = 0.65f),
+                            shape = RoundedCornerShape(glassRadiusDp)
+                        )
+                )
+            }
         }
 
         Box(
@@ -575,16 +607,14 @@ private fun FlareGlassMenuSurface(
                 }
                 .graphicsLayer {
                     alpha = contentAlpha
-                    if (anchorMorph) {
-                        translationX = contentTranslationX
-                        translationY = contentTranslationY
-                        scaleX = contentScale
-                        scaleY = contentScale
-                        transformOrigin = TransformOrigin(
-                            originHolder.pivotX,
-                            0f
-                        )
-                    }
+                    translationX = contentTranslationX
+                    translationY = contentTranslationY
+                    scaleX = contentScale
+                    scaleY = contentScale
+                    transformOrigin = TransformOrigin(
+                        originHolder.pivotX,
+                        0f
+                    )
                 }
                 .clickable(
                     interactionSource = remember { MutableInteractionSource() },
@@ -612,6 +642,7 @@ fun FlareGlassMenuContent(
     modifier: Modifier = Modifier
 ) {
     val isDark = FlareTheme.colors.isDark
+    val accentColor = FlareTheme.colors.accent
 
     Column(
         modifier = modifier
@@ -621,7 +652,7 @@ fun FlareGlassMenuContent(
             .verticalScroll(rememberScrollState())
     ) {
         items.forEachIndexed { index, item ->
-            Box(
+            Row(
                 modifier = Modifier
                     .fillMaxWidth()
                     .clickable(
@@ -633,15 +664,28 @@ fun FlareGlassMenuContent(
                         ),
                         onClick = { onItemClick(item) }
                     )
-                    .padding(horizontal = 10.dp, vertical = 10.dp)
+                    .padding(horizontal = 12.dp, vertical = 10.dp),
+                verticalAlignment = Alignment.CenterVertically
             ) {
                 Text(
                     text = item.title.toString(),
-                    color = FlareTheme.colors.menuTextColor,
+                    color = if (item.selected) accentColor else FlareTheme.colors.menuTextColor,
                     fontSize = 14.sp,
                     fontFamily = GeologicaMedium,
-                    maxLines = 1
+                    maxLines = 1,
+                    modifier = Modifier.weight(1f)
                 )
+
+                if (item.selected) {
+                    Icon(
+                        painter = painterResource(R.drawable.ic_check),
+                        contentDescription = null,
+                        tint = accentColor,
+                        modifier = Modifier
+                            .padding(start = 8.dp)
+                            .size(16.dp)
+                    )
+                }
             }
 
             if (index < items.size - 1) {

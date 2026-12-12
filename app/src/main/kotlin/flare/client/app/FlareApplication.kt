@@ -36,6 +36,10 @@ class FlareApplication : Application() {
         }
 
         val settings = SettingsManager(this)
+        if (settings.appearanceType != 1) {
+            // Forcing dynamic appearance now that the UI control was removed
+            settings.appearanceType = 1
+        }
         val mode = when (settings.themeMode) {
             1 -> AppCompatDelegate.MODE_NIGHT_NO
             2 -> AppCompatDelegate.MODE_NIGHT_YES

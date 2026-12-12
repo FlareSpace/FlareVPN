@@ -78,15 +78,17 @@ class ShadowsocksServerCreator(
     override suspend fun setup(config: VpnServerConfig): String? = withContext(Dispatchers.IO) {
         SecurityInitializer.init()
         prefs.edit().remove(hostKeyPrefKey(config.host, config.sshPort)).apply()
-        val ssh = SSHClient()
+        var client: SSHClient? = null
         val hostVerifier = PinnedHostKeyVerifier()
         try {
             _status.value = I18n.strings.ssh_status_connecting
-            ssh.addHostKeyVerifier(hostVerifier)
-            ssh.connectTimeout = 10000
-            ssh.timeout = 15000
-            ssh.connect(config.host, config.sshPort)
-            ssh.authPassword(config.user, config.pass)
+            val ssh = connectSsh(
+                config.host,
+                config.sshPort,
+                config.user,
+                config.pass,
+                hostVerifier
+            ).also { client = it }
             hostVerifier.observedFingerprint?.let { fingerprint ->
                 prefs.edit().putString(hostKeyPrefKey(config.host, config.sshPort), fingerprint).apply()
             }
@@ -267,7 +269,7 @@ class ShadowsocksServerCreator(
             _status.value = I18n.strings.ssh_error_generic.format(e.message?.take(200) ?: "")
             null
         } finally {
-            try { ssh.disconnect() } catch (_: Exception) {}
+            try { client?.disconnect() } catch (_: Exception) {}
         }
     }
 

@@ -1056,9 +1056,12 @@ private fun EditorSelectField(
             expanded = expanded,
             onDismissRequest = { onExpandedChange(false) },
             items = options.mapIndexed { index, option ->
-                GlassUtils.MenuItem(index, optionTitles[index]) {
-                    onOptionSelected(option)
-                }
+                GlassUtils.MenuItem(
+                    index,
+                    optionTitles[index],
+                    selected = option == value || optionTitles[index] == value,
+                    onClick = { onOptionSelected(option) }
+                )
             },
             hazeState = hazeState,
             alignment = Alignment.CenterEnd

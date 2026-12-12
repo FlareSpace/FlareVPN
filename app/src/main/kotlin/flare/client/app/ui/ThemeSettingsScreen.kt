@@ -67,7 +67,6 @@ import flare.client.app.ui.theme.FlareTheme
 fun ThemeSettingsScreen(
     themeMode: Int,
     backgroundStyle: Int,
-    appearanceType: Int,
     backgroundType: Int,
     isAnimationEnabled: Boolean,
     gradientSpeed: Float,
@@ -79,7 +78,6 @@ fun ThemeSettingsScreen(
     onBack: () -> Unit,
     onThemeClick: (Int) -> Unit,
     onBackgroundStyleClick: (Int) -> Unit,
-    onAppearanceTypeClick: (Int) -> Unit,
     onBackgroundTypeClick: (Int) -> Unit,
     onAnimationToggle: (Boolean) -> Unit,
     onSpeedChange: (Float) -> Unit,
@@ -139,9 +137,12 @@ fun ThemeSettingsScreen(
                             I18n.strings.theme_day,
                             I18n.strings.theme_night
                         ).mapIndexed { i, opt ->
-                            flare.client.app.util.GlassUtils.MenuItem(i, opt) {
-                                onThemeClick(i)
-                            }
+                            flare.client.app.util.GlassUtils.MenuItem(
+                                i,
+                                opt,
+                                selected = i == themeMode,
+                                onClick = { onThemeClick(i) }
+                            )
                         },
                         hazeState = hazeState,
                         isTop = true,
@@ -159,15 +160,24 @@ fun ThemeSettingsScreen(
                         },
                         accentColor = colors.accent,
                         menuItems = listOf(
-                            flare.client.app.util.GlassUtils.MenuItem(flare.client.app.data.SettingsManager.BG_STYLE_TINTED, I18n.strings.settings_bg_style_tinted) {
-                                onBackgroundStyleClick(flare.client.app.data.SettingsManager.BG_STYLE_TINTED)
-                            },
-                            flare.client.app.util.GlassUtils.MenuItem(flare.client.app.data.SettingsManager.BG_STYLE_NEUTRAL, I18n.strings.settings_bg_style_neutral) {
-                                onBackgroundStyleClick(flare.client.app.data.SettingsManager.BG_STYLE_NEUTRAL)
-                            },
-                            flare.client.app.util.GlassUtils.MenuItem(flare.client.app.data.SettingsManager.BG_STYLE_AMOLED, I18n.strings.settings_bg_style_amoled) {
-                                onBackgroundStyleClick(flare.client.app.data.SettingsManager.BG_STYLE_AMOLED)
-                            }
+                            flare.client.app.util.GlassUtils.MenuItem(
+                                flare.client.app.data.SettingsManager.BG_STYLE_TINTED,
+                                I18n.strings.settings_bg_style_tinted,
+                                selected = backgroundStyle == flare.client.app.data.SettingsManager.BG_STYLE_TINTED,
+                                onClick = { onBackgroundStyleClick(flare.client.app.data.SettingsManager.BG_STYLE_TINTED) }
+                            ),
+                            flare.client.app.util.GlassUtils.MenuItem(
+                                flare.client.app.data.SettingsManager.BG_STYLE_NEUTRAL,
+                                I18n.strings.settings_bg_style_neutral,
+                                selected = backgroundStyle == flare.client.app.data.SettingsManager.BG_STYLE_NEUTRAL,
+                                onClick = { onBackgroundStyleClick(flare.client.app.data.SettingsManager.BG_STYLE_NEUTRAL) }
+                            ),
+                            flare.client.app.util.GlassUtils.MenuItem(
+                                flare.client.app.data.SettingsManager.BG_STYLE_AMOLED,
+                                I18n.strings.settings_bg_style_amoled,
+                                selected = backgroundStyle == flare.client.app.data.SettingsManager.BG_STYLE_AMOLED,
+                                onClick = { onBackgroundStyleClick(flare.client.app.data.SettingsManager.BG_STYLE_AMOLED) }
+                            )
                         ),
                         hazeState = hazeState,
                         isTop = false,
@@ -226,9 +236,12 @@ fun ThemeSettingsScreen(
                             I18n.strings.settings_bg_effect_gradient to 1,
                             I18n.strings.settings_bg_effect_photo to 3
                         ).map { (opt, typeValue) ->
-                            flare.client.app.util.GlassUtils.MenuItem(typeValue, opt) {
-                                onBackgroundTypeClick(typeValue)
-                            }
+                            flare.client.app.util.GlassUtils.MenuItem(
+                                typeValue,
+                                opt,
+                                selected = typeValue == backgroundType,
+                                onClick = { onBackgroundTypeClick(typeValue) }
+                            )
                         },
                         hazeState = hazeState,
                         isTop = true,
@@ -347,41 +360,6 @@ fun ThemeSettingsScreen(
 
                 Spacer(modifier = Modifier.height(24.dp))
 
-                SettingsSectionHeader(I18n.strings.settings_header_interface)
-
-                Column(
-                    modifier = Modifier
-                        .clip(RoundedCornerShape(20.dp))
-                ) {
-                    SettingsItem(
-                        label = I18n.strings.settings_ui_type_label,
-                        value = when (appearanceType) {
-                            1 -> I18n.strings.settings_ui_type_new
-                            2 -> I18n.strings.settings_ui_type_minimal
-                            else -> I18n.strings.settings_ui_type_standard
-                        },
-                        accentColor = colors.accent,
-                        menuItems = listOf(
-                            flare.client.app.util.GlassUtils.MenuItem(0, I18n.strings.settings_ui_type_standard) {
-                                onAppearanceTypeClick(0)
-                            },
-                            flare.client.app.util.GlassUtils.MenuItem(1, I18n.strings.settings_ui_type_new) {
-                                onAppearanceTypeClick(1)
-                            },
-                            flare.client.app.util.GlassUtils.MenuItem(2, I18n.strings.settings_ui_type_minimal) {
-                                onAppearanceTypeClick(2)
-                            }
-                        ),
-                        hazeState = hazeState,
-                        enabled = true,
-                        isTop = true,
-                        isBottom = true
-                    )
-                }
-
-                Spacer(modifier = Modifier.height(24.dp))
-
-
                 SettingsSectionHeader(I18n.strings.settings_label_font)
 
                 Column(modifier = Modifier.clip(RoundedCornerShape(20.dp))) {
@@ -395,18 +373,30 @@ fun ThemeSettingsScreen(
                         },
                         accentColor = colors.accent,
                         menuItems = listOf(
-                            flare.client.app.util.GlassUtils.MenuItem(0, I18n.strings.settings_font_geologica) {
-                                onFontSelect("geologica")
-                            },
-                            flare.client.app.util.GlassUtils.MenuItem(1, I18n.strings.settings_font_system) {
-                                onFontSelect("system")
-                            },
-                            flare.client.app.util.GlassUtils.MenuItem(2, I18n.strings.settings_font_google_sans) {
-                                onFontSelect("google_sans")
-                            },
-                            flare.client.app.util.GlassUtils.MenuItem(3, I18n.strings.settings_font_inter) {
-                                onFontSelect("inter")
-                            }
+                            flare.client.app.util.GlassUtils.MenuItem(
+                                0,
+                                I18n.strings.settings_font_geologica,
+                                selected = fontFamily != "system" && fontFamily != "google_sans" && fontFamily != "inter",
+                                onClick = { onFontSelect("geologica") }
+                            ),
+                            flare.client.app.util.GlassUtils.MenuItem(
+                                1,
+                                I18n.strings.settings_font_system,
+                                selected = fontFamily == "system",
+                                onClick = { onFontSelect("system") }
+                            ),
+                            flare.client.app.util.GlassUtils.MenuItem(
+                                2,
+                                I18n.strings.settings_font_google_sans,
+                                selected = fontFamily == "google_sans",
+                                onClick = { onFontSelect("google_sans") }
+                            ),
+                            flare.client.app.util.GlassUtils.MenuItem(
+                                3,
+                                I18n.strings.settings_font_inter,
+                                selected = fontFamily == "inter",
+                                onClick = { onFontSelect("inter") }
+                            )
                         ),
                         hazeState = hazeState,
                         enabled = true,

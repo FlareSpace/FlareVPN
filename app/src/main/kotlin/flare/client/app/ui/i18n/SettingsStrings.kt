@@ -3,11 +3,9 @@ package flare.client.app.ui.i18n
 interface SettingsStrings {
     val fakeip_desc: String
     val fragment_desc: String
-    val gvisorstack_desc: String
     val icmp_desc: String
     val settings_label_use_sub_interval: String
     val settings_desc_use_sub_interval: String
-    val mixedstack_desc: String
     val mtu_desc: String
     val mux_desc: String
     val dns_preset_cloudflare: String
@@ -27,11 +25,6 @@ interface SettingsStrings {
     val settings_bg_effect_update_photo: String
     val settings_bg_effect_select_photo: String
     val settings_bg_effect_photo_blur_intensity: String
-    val settings_header_interface: String
-    val settings_ui_type_label: String
-    val settings_ui_type_standard: String
-    val settings_ui_type_new: String
-    val settings_ui_type_minimal: String
     val settings_effects_header: String
     val settings_effect_blur: String
     val settings_effect_liquid_glass: String
@@ -141,8 +134,6 @@ interface SettingsStrings {
     val settings_label_send_model: String
     val settings_desc_send_device_data: String
     val settings_label_split_tunneling: String
-    val settings_label_stack: String
-    val settings_label_stack_title: String
     val settings_label_status: String
     val settings_label_status_notification: String
     val settings_label_notification_speed: String
@@ -171,7 +162,6 @@ interface SettingsStrings {
     val settings_ping_type_tcp: String
     val settings_restart_tunnel_hint: String
     val settings_routing_title: String
-    val settings_stack_header: String
     val settings_subscriptions_title: String
     val settings_theme_header: String
     val settings_theme_title: String
@@ -182,7 +172,6 @@ interface SettingsStrings {
     val settings_app_icon_softplush: String
     val settings_app_icon_blueprint: String
     val settings_title: String
-    val systemstack_desc: String
     val tcp_desc: String
     val viaproxy_desc: String
     val settings_header_data_mgmt: String
@@ -310,11 +299,9 @@ interface SettingsStrings {
 object RuSettingsStrings : SettingsStrings {
     override val fakeip_desc : String = "Мгновенно выдаёт системе «поддельный» адрес для домена, не дожидаясь ответа от DNS-сервера. Предотвращает утечку DNS."
     override val fragment_desc : String = "Разделение больших пакетов данных на более мелкие части. Помогает в обходе блокировок (DPI)"
-    override val gvisorstack_desc : String = "Высокая совместимость, поддерживает все настройки туннеля, среднее энергопотребление."
     override val icmp_desc : String = "Проверяет доступен ли сервер, используется для базовой проверки связи с сервером."
     override val settings_label_use_sub_interval : String = "Интервал подписок"
     override val settings_desc_use_sub_interval : String = "Обновляет подписки по их заданному интервалу, например: Обновление 1 ч."
-    override val mixedstack_desc : String = "Средняя совместимость, поддерживает большую часть настроек туннеля, высокое энергопотребление."
     override val mtu_desc : String = "Максимальный размер одного пакета данных (в байтах), который может быть передан за один раз."
     override val mux_desc : String = "Объединяет несколько запросов в одно соединение. Снижает задержку на создание новых подключений и ускоряет загрузку."
     override val dns_preset_cloudflare : String = "Cloudflare"
@@ -334,11 +321,6 @@ object RuSettingsStrings : SettingsStrings {
     override val settings_bg_effect_update_photo : String = "Обновить фото"
     override val settings_bg_effect_select_photo : String = "Выбрать фото"
     override val settings_bg_effect_photo_blur_intensity : String = "Сила размытия"
-    override val settings_header_interface : String = "Интерфейс"
-    override val settings_ui_type_label : String = "Тип оформления"
-    override val settings_ui_type_standard : String = "Классический"
-    override val settings_ui_type_new : String = "Динамичный"
-    override val settings_ui_type_minimal : String = "Минимализм"
     override val settings_effects_header : String = "Эффекты"
     override val settings_effect_blur : String = "Размытие"
     override val settings_effect_liquid_glass : String = "«Жидкое стекло»"
@@ -448,8 +430,6 @@ object RuSettingsStrings : SettingsStrings {
     override val settings_label_send_model : String = "Отправка модели"
     override val settings_desc_send_device_data : String = "Если опция включена, отправляются реальные данные об устройстве, иначе заглушка."
     override val settings_label_split_tunneling : String = "Раздельное туннелирование"
-    override val settings_label_stack : String = "%s"
-    override val settings_label_stack_title : String = "Использовать"
     override val settings_label_status : String = "Статус"
     override val settings_label_status_notification : String = "Уведомление со статусом"
     override val settings_label_notification_speed : String = "Показывать скорость"
@@ -478,7 +458,6 @@ object RuSettingsStrings : SettingsStrings {
     override val settings_ping_type_tcp : String = "TCP"
     override val settings_restart_tunnel_hint : String = "Настройки будут применены при следующем создании туннеля."
     override val settings_routing_title : String = "Маршрутизация"
-    override val settings_stack_header : String = "Сетевой стек"
     override val settings_subscriptions_title : String = "Подписки"
     override val settings_theme_header : String = "Тема"
     override val settings_theme_title : String = "Персонализация"
@@ -489,7 +468,6 @@ object RuSettingsStrings : SettingsStrings {
     override val settings_app_icon_softplush : String = "Плюшевая"
     override val settings_app_icon_blueprint : String = "Чертёж"
     override val settings_title : String = "Настройки"
-    override val systemstack_desc : String = "Низкая совместимость, не поддерживает фрагментацию и еще некоторые настройки туннеля, низкое энергопотребление."
     override val tcp_desc : String = "Проверяет скорость открытия порта на сервере и готов ли он принимать соединения."
     override val viaproxy_desc : String = "Проверяет время полного прохождения HTTP запроса через прокси, тестирует реальную задержку, самый точный метод."
     override val settings_header_data_mgmt : String = "Управление данными"
@@ -617,11 +595,9 @@ object RuSettingsStrings : SettingsStrings {
 object EnSettingsStrings : SettingsStrings {
     override val fakeip_desc : String = "Instantly gives the system a \\\"fake\\\" address for a domain without waiting for DNS response. Prevents DNS leaks"
     override val fragment_desc : String = "Splitting large data packets into smaller parts. Helps bypass blocks (DPI)"
-    override val gvisorstack_desc : String = "High compatibility, supports all settings, medium power usage."
     override val icmp_desc : String = "Checks if server is available, used for basic connection check."
     override val settings_label_use_sub_interval : String = "Use subscription intervals"
     override val settings_desc_use_sub_interval : String = "Updates subscriptions according to their custom intervals, e.g. Update: 1 h."
-    override val mixedstack_desc : String = "Average compatibility, supports most settings, high power usage."
     override val mtu_desc : String = "Maximum size of one data packet (in bytes) that can be sent at once."
     override val mux_desc : String = "Combines multiple requests into one connection. Reduces latency and speeds up loading."
     override val dns_preset_cloudflare : String = "Cloudflare"
@@ -641,11 +617,6 @@ object EnSettingsStrings : SettingsStrings {
     override val settings_bg_effect_update_photo : String = "Update photo"
     override val settings_bg_effect_select_photo : String = "Select photo"
     override val settings_bg_effect_photo_blur_intensity : String = "Blur intensity"
-    override val settings_header_interface : String = "Interface"
-    override val settings_ui_type_label : String = "UI Type"
-    override val settings_ui_type_standard : String = "Classic"
-    override val settings_ui_type_new : String = "Dynamic"
-    override val settings_ui_type_minimal : String = "Minimalism"
     override val settings_effects_header : String = "Effects"
     override val settings_effect_blur : String = "Blur"
     override val settings_effect_liquid_glass : String = "«Liquid glass»"
@@ -755,8 +726,6 @@ object EnSettingsStrings : SettingsStrings {
     override val settings_label_send_model : String = "Send Model"
     override val settings_desc_send_device_data : String = "If enabled, real device data is sent, otherwise a placeholder is used."
     override val settings_label_split_tunneling : String = "Split Tunneling"
-    override val settings_label_stack : String = "%s"
-    override val settings_label_stack_title : String = "Use"
     override val settings_label_status : String = "Status"
     override val settings_label_status_notification : String = "Status notification"
     override val settings_label_notification_speed : String = "Show speed"
@@ -785,7 +754,6 @@ object EnSettingsStrings : SettingsStrings {
     override val settings_ping_type_tcp : String = "TCP"
     override val settings_restart_tunnel_hint : String = "Settings will be applied on next tunnel creation."
     override val settings_routing_title : String = "Routing"
-    override val settings_stack_header : String = "Network Stack"
     override val settings_subscriptions_title : String = "Subscriptions"
     override val settings_theme_header : String = "Theme"
     override val settings_theme_title : String = "Personalization"
@@ -796,7 +764,6 @@ object EnSettingsStrings : SettingsStrings {
     override val settings_app_icon_softplush : String = "Plush"
     override val settings_app_icon_blueprint : String = "Blueprint"
     override val settings_title : String = "Settings"
-    override val systemstack_desc : String = "Low compatibility, doesn\\'t support fragmentation and some other settings, low power usage."
     override val tcp_desc : String = "Checks port opening speed and readiness to accept connections."
     override val viaproxy_desc : String = "Checks HTTP request time through proxy, tests real latency, most accurate method."
     override val settings_header_data_mgmt : String = "Data Management"

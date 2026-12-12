@@ -89,6 +89,7 @@ fun FlareFireworkButton(
     
     val totalActiveProgress by animateFloatAsState(
         targetValue = if (connectionState == flare.client.app.ui.viewmodel.VpnViewModel.ConnectionState.CONNECTING ||
+                          connectionState == flare.client.app.ui.viewmodel.VpnViewModel.ConnectionState.RECONNECTING ||
                           connectionState == flare.client.app.ui.viewmodel.VpnViewModel.ConnectionState.CONNECTED) 1f else 0f,
         animationSpec = tween(durationMillis = 600, easing = LinearOutSlowInEasing),
         label = "totalActiveProgress"

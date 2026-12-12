@@ -56,7 +56,6 @@ internal fun NavGraphBuilder.flareSettingsGraph(
     onPacketTypeClick: (String) -> Unit,
     onMuxProtocolClick: (String) -> Unit,
     onMuxPaddingClick: (Boolean) -> Unit,
-    onTunStackClick: (String) -> Unit,
     onPingStyleClick: (String) -> Unit,
     onRoutingModeClick: (String, String) -> Unit,
     onUserAgentClick: (String) -> Unit,
@@ -299,8 +298,6 @@ internal fun NavGraphBuilder.flareSettingsGraph(
                     settingsViewModel.composeMtu = it
                     onRestartRequired()
                 },
-                tunStack = settingsViewModel.composeTunStack,
-                onTunStackClick = onTunStackClick,
                 isResetChainOnDisconnect = settingsViewModel.composeIsResetChainOnDisconnect,
                 onResetChainOnDisconnectChange = {
                     settings.isResetChainOnDisconnect = it
@@ -605,7 +602,6 @@ internal fun NavGraphBuilder.flareSettingsGraph(
             ThemeSettingsScreen(
                 themeMode = settingsViewModel.composeThemeMode,
                 backgroundStyle = settingsViewModel.composeBackgroundStyle,
-                appearanceType = settingsViewModel.composeAppearanceType,
                 backgroundType = settingsViewModel.composeBackgroundType,
                 isAnimationEnabled = settingsViewModel.composeIsAnimationEnabled,
                 gradientSpeed = settingsViewModel.composeGradientSpeed,
@@ -619,10 +615,6 @@ internal fun NavGraphBuilder.flareSettingsGraph(
                 onBackgroundStyleClick = {
                     settings.backgroundStyle = it
                     settingsViewModel.composeBackgroundStyle = it
-                },
-                onAppearanceTypeClick = {
-                    settings.appearanceType = it
-                    settingsViewModel.composeAppearanceType = it
                 },
                 onBackgroundTypeClick = {
                     settings.backgroundType = it

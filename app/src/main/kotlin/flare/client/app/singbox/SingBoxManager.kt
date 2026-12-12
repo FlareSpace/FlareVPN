@@ -19,12 +19,25 @@ object SingBoxManager {
     private var boxService: CommandServer? = null
     private val mutex = Mutex()
     
+    @Volatile
     internal var tunPfd: ParcelFileDescriptor? = null
     internal var currentVpnService: VpnService? = null
-    internal var networkCallback: ConnectivityManager.NetworkCallback? = null
     internal var lastPermissionError: Boolean = false
     internal var tunInterfaceName: String? = null
     internal var appContext: Context? = null
+
+    internal data class DefaultInterfaceInfo(val name: String, val index: Int, val expensive: Boolean)
+
+    @Volatile
+    internal var lastDefaultInterface: DefaultInterfaceInfo? = null
+
+    private val networkCallbacks = HashMap<InterfaceUpdateListener, ConnectivityManager.NetworkCallback>()
+
+    internal fun unregisterNetworkCallback(listener: InterfaceUpdateListener): ConnectivityManager.NetworkCallback? =
+        synchronized(networkCallbacks) { networkCallbacks.remove(listener) }
+
+    internal fun registerNetworkCallback(listener: InterfaceUpdateListener, callback: ConnectivityManager.NetworkCallback) =
+        synchronized(networkCallbacks) { networkCallbacks[listener] = callback }
 
     @Volatile
     var isRunning: Boolean = false
@@ -33,6 +46,9 @@ object SingBoxManager {
     @Volatile
     var startTime: Long = 0L
         private set
+
+    val isProtected: Boolean
+        get() = tunPfd != null
 
     @Volatile
     var primaryProxyTag: String = "proxy"
@@ -90,30 +106,16 @@ object SingBoxManager {
 
     suspend fun start(configContent: String, context: Context): Boolean {
         return mutex.withLock {
-            if (isRunning) {
-                Log.w(TAG, "sing-box is already running")
-                return@withLock true
-            }
-
             ensureSetup(context)
             LocalResolver.init(context)
 
             currentVpnService = context as? VpnService
             val appContext = context.applicationContext
+            val previousTun = tunPfd
 
             try {
                 if (boxService == null) {
-                    val handler = FlareCommandServerHandler(getVpnContext = { currentVpnService ?: appContext })
-                    val platform = FlarePlatformInterface()
-
-                    boxService = Libbox.newCommandServer(handler, platform)
-
-                    try {
-                        boxService?.start()
-                        if (flare.client.app.BuildConfig.DEBUG) Log.i(TAG, "CommandServer started")
-                    } catch (e: Exception) {
-                        Log.e(TAG, "CommandServer.start() failed: ${e.message}", e)
-                    }
+                    boxService = createCommandServer(appContext)
                 }
 
                 val patchedConfig = patchConfig(configContent, context)
@@ -134,6 +136,8 @@ object SingBoxManager {
 
                 isRunning = true
                 startTime = SystemClock.elapsedRealtime()
+                // Rebinding the stream to the new clash secret of the reloaded config
+                stopTrafficStream()
                 startTrafficStream(context)
                 if (flare.client.app.BuildConfig.DEBUG) Log.i(TAG, "sing-box started via AAR")
                 true
@@ -141,10 +145,14 @@ object SingBoxManager {
                 isRunning = false
                 startTime = 0L
                 stopTrafficStream()
-                try {
-                    tunPfd?.close()
-                } catch (_: Exception) {}
-                tunPfd = null
+                // Releasing only the descriptor created by this attempt, the previous
+                // tunnel stays as a blackhole until recovery replaces it
+                if (tunPfd !== previousTun) {
+                    try {
+                        tunPfd?.close()
+                    } catch (_: Exception) {}
+                    tunPfd = null
+                }
 
                 if (e.message == "VPN_PERMISSION_MISSING") {
                     throw e
@@ -155,23 +163,44 @@ object SingBoxManager {
         }
     }
 
-    suspend fun stop() {
+    private fun createCommandServer(context: Context): CommandServer {
+        val handler = FlareCommandServerHandler(getVpnContext = { currentVpnService ?: context })
+        val server = Libbox.newCommandServer(handler, FlarePlatformInterface())
+        try {
+            server.start()
+            if (flare.client.app.BuildConfig.DEBUG) Log.i(TAG, "CommandServer started")
+        } catch (e: Exception) {
+            Log.e(TAG, "CommandServer.start() failed: ${e.message}", e)
+        }
+        return server
+    }
+
+    fun markCoreLost() {
+        isRunning = false
+        startTime = 0L
+        stopTrafficStream()
+    }
+
+    fun validateConfig(configContent: String, context: Context) {
+        val secret = java.util.UUID.randomUUID().toString()
+        Libbox.checkConfig(
+            SingBoxConfigPatcher.patchConfig(configContent, context, logFile?.absolutePath, secret)
+        )
+    }
+
+    suspend fun stop(owner: VpnService? = null) {
         mutex.withLock {
+            if (owner != null && currentVpnService != null && currentVpnService !== owner) {
+                Log.w(TAG, "stop ignored, engine already owned by a newer service")
+                return@withLock
+            }
             try {
                 Log.i(TAG, "Stopping sing-box engine...")
                 stopTrafficStream()
-                
+
                 withTimeoutOrNull(3000) {
                     boxService?.closeService()
                 } ?: Log.w(TAG, "boxService.closeService() timed out, ignoring...")
-
-                try {
-                    tunPfd?.close()
-                } catch (e: Exception) {
-                    Log.e(TAG, "Error closing tunPfd: ${e.message}")
-                }
-                tunPfd = null
-                tunInterfaceName = null
 
                 Log.i(TAG, "sing-box engine stopped successfully")
             } catch (e: Exception) {
@@ -180,31 +209,36 @@ object SingBoxManager {
                 isRunning = false
                 startTime = 0L
                 stopTrafficStream()
+                // The core has released its duplicated descriptor, the app descriptor
+                // is the last owner keeping the interface alive
                 try {
                     tunPfd?.close()
                 } catch (_: Exception) {}
                 tunPfd = null
+                tunInterfaceName = null
             }
             return@withLock
         }
     }
 
-    suspend fun destroy() {
+    suspend fun destroy(owner: VpnService? = null) {
         mutex.withLock {
+            if (owner != null && currentVpnService != null && currentVpnService !== owner) {
+                Log.w(TAG, "destroy ignored, engine already owned by a newer service")
+                return@withLock
+            }
             stopTrafficStream()
-            
+
             val bs = boxService
             boxService = null
             currentVpnService = null
-            
+
             if (bs != null) {
-                if (isRunning) {
-                    try {
-                        withTimeoutOrNull(3000) {
-                            bs.closeService()
-                        }
-                    } catch (_: Exception) {}
-                }
+                try {
+                    withTimeoutOrNull(3000) {
+                        bs.closeService()
+                    }
+                } catch (_: Exception) {}
                 try {
                     bs.close()
                 } catch (_: Exception) {}
@@ -214,7 +248,9 @@ object SingBoxManager {
                 tunPfd?.close()
             } catch (_: Exception) {}
             tunPfd = null
-            
+            tunInterfaceName = null
+            lastDefaultInterface = null
+
             isRunning = false
             startTime = 0L
         }
@@ -233,12 +269,14 @@ object SingBoxManager {
     }
 
     fun patchConfig(configContent: String, context: Context): String {
-        clashSecret = java.util.UUID.randomUUID().toString()
-        val patched = SingBoxConfigPatcher.patchConfig(configContent, context, logFile?.absolutePath, clashSecret)
-        
+        val secret = java.util.UUID.randomUUID().toString()
+        val patched = SingBoxConfigPatcher.patchConfig(configContent, context, logFile?.absolutePath, secret)
+
         val outboundsArr = try { org.json.JSONObject(patched).optJSONArray("outbounds") } catch (e: Exception) { null }
-        primaryProxyTag = SingBoxConfigChainer.findPrimaryProxyTag(outboundsArr ?: org.json.JSONArray())
-        
+        val tag = SingBoxConfigChainer.findPrimaryProxyTag(outboundsArr ?: org.json.JSONArray())
+
+        clashSecret = secret
+        primaryProxyTag = tag
         return patched
     }
 

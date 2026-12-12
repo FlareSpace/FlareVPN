@@ -19,7 +19,6 @@ import androidx.core.app.NotificationCompat
 import flare.client.app.R
 import flare.client.app.singbox.GeoFileManager
 import flare.client.app.singbox.SingBoxManager
-import io.nekohasekai.libbox.Libbox
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -38,11 +37,13 @@ class FlareVpnService : VpnService() {
         const val ACTION_START = "flare.client.app.START_VPN"
         const val ACTION_STOP = "flare.client.app.STOP_VPN"
         const val ACTION_RECOVER = "flare.client.app.RECOVER_VPN"
+        const val ACTION_CORE_LOST = "flare.client.app.CORE_LOST"
         const val ACTION_STOP_MONITORING = "flare.client.app.STOP_MONITORING"
         const val EXTRA_CONFIG = "flare.client.app.CONFIG_JSON"
         const val EXTRA_PROFILE_NAME = "flare.client.app.PROFILE_NAME"
         const val BROADCAST_STATE = "flare.client.app.VPN_STATE"
         const val EXTRA_CONNECTED = "connected"
+        const val EXTRA_PROTECTED = "protected"
         const val EXTRA_ERROR = "error"
         const val EXTRA_ERROR_MESSAGE = "error_message"
         const val EXTRA_PERMISSION_REQUIRED = "permission_required"
@@ -54,6 +55,7 @@ class FlareVpnService : VpnService() {
     private val serviceScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     private val commandMutex = Mutex()
     private var statsJob: kotlinx.coroutines.Job? = null
+    private var restartJob: kotlinx.coroutines.Job? = null
     private var profileName: String = "Flare Profile"
     @Volatile
     private var isDeinitialized = false
@@ -80,36 +82,61 @@ class FlareVpnService : VpnService() {
                     Log.e(TAG, "onProfileSelected: DB write failed: ${e.message}")
                     return@VpnBackgroundManager
                 }
-                broadcastState(connected = SingBoxManager.isRunning, newSelectedProfileId = newProfileId)
+                broadcastState(
+                    connected = SingBoxManager.isRunning,
+                    protected = SingBoxManager.isProtected,
+                    newSelectedProfileId = newProfileId
+                )
             },
             onRestartVpn = {
-                serviceScope.launch {
-                    try {
-                        val db = flare.client.app.data.db.AppDatabase.getInstance(this@FlareVpnService)
-                        val repo = flare.client.app.data.repository.ProfileRepository(
-                            db.profileDao(), db.subscriptionDao()
-                        )
-                        val profile = repo.getSelectedProfile() ?: return@launch
-                        val settings = flare.client.app.data.SettingsManager(this@FlareVpnService)
-                        val config = SingBoxManager.prepareConfigWithChaining(
-                            this@FlareVpnService, profile.configJson, settings
-                        )
-                        val intent = Intent(this@FlareVpnService, FlareVpnService::class.java).apply {
-                            action = ACTION_START
-                            putExtra(EXTRA_CONFIG, config)
-                            putExtra(EXTRA_PROFILE_NAME, profile.name)
-                        }
-                        try {
-                            startService(intent)
-                        } catch (e: Exception) {
-                            Log.e(TAG, "onRestartVpn: startService failed: ${e.message}")
-                        }
-                    } catch (e: Exception) {
-                        Log.e(TAG, "onRestartVpn: failed to load profile: ${e.message}")
-                    }
-                }
+                restartVpnFromSelectedProfile(0L)
             }
         )
+    }
+
+    private fun restartVpnFromSelectedProfile(delayMs: Long = 1000L) {
+        if (restartJob?.isActive == true) return
+        restartJob = serviceScope.launch {
+            if (delayMs > 0) delay(delayMs)
+            try {
+                val db = flare.client.app.data.db.AppDatabase.getInstance(this@FlareVpnService)
+                val repo = flare.client.app.data.repository.ProfileRepository(
+                    db.profileDao(), db.subscriptionDao()
+                )
+                val profile = repo.getSelectedProfile() ?: run {
+                    handleRestartFailure()
+                    return@launch
+                }
+                val settings = flare.client.app.data.SettingsManager(this@FlareVpnService)
+                val config = SingBoxManager.prepareConfigWithChaining(
+                    this@FlareVpnService, profile.configJson, settings
+                )
+                broadcastState(connected = false, protected = SingBoxManager.isProtected)
+                val intent = Intent(this@FlareVpnService, FlareVpnService::class.java).apply {
+                    action = ACTION_START
+                    putExtra(EXTRA_CONFIG, config)
+                    putExtra(EXTRA_PROFILE_NAME, profile.name)
+                }
+                try {
+                    startService(intent)
+                } catch (e: Exception) {
+                    Log.e(TAG, "restartVpnFromSelectedProfile: startService failed: ${e.message}")
+                    handleRestartFailure()
+                }
+            } catch (e: Exception) {
+                Log.e(TAG, "restartVpnFromSelectedProfile: failed to load profile: ${e.message}")
+                handleRestartFailure()
+            }
+        }
+    }
+
+    private fun handleRestartFailure() {
+        if (SingBoxManager.isRunning) {
+            broadcastState(true)
+        } else {
+            broadcastState(connected = false)
+            stopSelf()
+        }
     }
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
@@ -152,6 +179,7 @@ class FlareVpnService : VpnService() {
                         }
                     }
                     ACTION_STOP -> stopVpnInternal(startId)
+                    ACTION_CORE_LOST -> handleCoreLost(startId)
                     ACTION_RECOVER -> backgroundManager.startRecovery()
                     ACTION_STOP_MONITORING -> backgroundManager.cancelRecovery()
                 }
@@ -184,13 +212,13 @@ class FlareVpnService : VpnService() {
                 if (!wasDeinitialized) {
                     kotlinx.coroutines.withContext(kotlinx.coroutines.NonCancellable) {
                         kotlinx.coroutines.withTimeoutOrNull(5000) {
-                            SingBoxManager.stop()
+                            SingBoxManager.stop(this@FlareVpnService)
                         } ?: Log.e(TAG, "SingBoxManager.stop() timed out in onDestroy!")
                     }
                 }
                 kotlinx.coroutines.withContext(kotlinx.coroutines.NonCancellable) {
                     kotlinx.coroutines.withTimeoutOrNull(5000) {
-                        SingBoxManager.destroy()
+                        SingBoxManager.destroy(this@FlareVpnService)
                     } ?: Log.e(TAG, "SingBoxManager.destroy() timed out in onDestroy!")
                 }
             }
@@ -199,6 +227,10 @@ class FlareVpnService : VpnService() {
 
     private suspend fun startVpnInternal(configJson: String, startId: Int) {
         isDeinitialized = false
+        if (SingBoxManager.isProtected) {
+            // The previous TUN keeps dropping traffic while the new configuration loads
+            broadcastState(connected = false, protected = true)
+        }
         val notification = buildNotification()
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
             startForeground(NOTIF_ID, notification, ServiceInfo.FOREGROUND_SERVICE_TYPE_SYSTEM_EXEMPTED)
@@ -216,23 +248,17 @@ class FlareVpnService : VpnService() {
             }
 
             try {
-                val patchedConfig = SingBoxManager.patchConfig(configJson, this)
-                Libbox.checkConfig(patchedConfig)
+                SingBoxManager.validateConfig(configJson, this)
             } catch (e: Exception) {
                 val errorMsg = e.message ?: "Unknown validation error"
                 Log.e(TAG, "Config validation FAILED: $errorMsg")
-                stopVpnOnError(startId, errorMessage = errorMsg)
+                if (SingBoxManager.isRunning) {
+                    // The previous configuration is still serving traffic, so keep it
+                    broadcastState(true)
+                } else {
+                    stopVpnOnError(startId, errorMessage = errorMsg)
+                }
                 return
-            }
-
-            if (startId != latestStartId) {
-                Log.i(TAG, "Aborting startVpnInternal before tunnel stop (startId=$startId, latest=$latestStartId)")
-                return
-            }
-
-            if (SingBoxManager.isRunning) {
-                Log.i(TAG, "Stopping active tunnel for configuration switch/reload")
-                SingBoxManager.stop()
             }
 
             if (startId != latestStartId) {
@@ -321,13 +347,15 @@ class FlareVpnService : VpnService() {
     private suspend fun stopVpnInternal(startId: Int = -1) {
         if (isDeinitialized) {
             Log.i(TAG, "stopVpnInternal: already deinitialized (startId=$startId), ensuring stopSelf and broadcast")
-            stopSelf()
+            if (startId >= 0) stopSelf(startId) else stopSelf()
             broadcastState(false)
             return
         }
         isDeinitialized = true
         Log.i(TAG, "stopVpnInternal: begin (startId=$startId)")
         statsJob?.cancel()
+        restartJob?.cancel()
+        restartJob = null
         backgroundManager.stopMonitoring()
         val manager = getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
         stopForeground(STOP_FOREGROUND_REMOVE)
@@ -335,7 +363,7 @@ class FlareVpnService : VpnService() {
         
         kotlinx.coroutines.withContext(kotlinx.coroutines.NonCancellable) {
             kotlinx.coroutines.withTimeoutOrNull(5000) {
-                SingBoxManager.stop()
+                SingBoxManager.stop(this@FlareVpnService)
             } ?: Log.e(TAG, "SingBoxManager.stop() timed out inside FlareVpnService!")
         }
         
@@ -344,8 +372,8 @@ class FlareVpnService : VpnService() {
         
         broadcastState(false)
         triggerHapticFeedback()
-        
-        stopSelf()
+
+        if (startId >= 0) stopSelf(startId) else stopSelf()
     }
 
     private suspend fun stopVpnOnError(
@@ -353,28 +381,65 @@ class FlareVpnService : VpnService() {
         errorMessage: String? = null,
         permissionRequired: Boolean = false
     ) {
+        if (SingBoxManager.isProtected && !permissionRequired) {
+            Log.w(TAG, "stopVpnOnError: keeping protected TUN, scheduling recovery (startId=$startId)")
+            broadcastState(
+                connected = false,
+                protected = true,
+                error = true,
+                errorMessage = errorMessage
+            )
+            if (flare.client.app.data.SettingsManager(this).isAdaptiveTunnelEnabled) {
+                backgroundManager.startRecovery()
+            } else {
+                restartVpnFromSelectedProfile()
+            }
+            return
+        }
         if (isDeinitialized) {
             Log.i(TAG, "stopVpnOnError: already deinitialized (startId=$startId), ensuring stopSelf and broadcast")
-            stopSelf()
+            if (startId >= 0) stopSelf(startId) else stopSelf()
             broadcastState(false, error = true, permissionRequired = permissionRequired, errorMessage = errorMessage)
             return
         }
         isDeinitialized = true
         Log.i(TAG, "stopVpnOnError: startId=$startId, error=$errorMessage, permission=$permissionRequired")
         statsJob?.cancel()
+        restartJob?.cancel()
+        restartJob = null
         backgroundManager.stopMonitoring()
         broadcastState(false, error = true, permissionRequired = permissionRequired, errorMessage = errorMessage)
         val manager = getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
         stopForeground(STOP_FOREGROUND_REMOVE)
         manager.cancel(NOTIF_ID)
         kotlinx.coroutines.withContext(kotlinx.coroutines.NonCancellable) {
-            SingBoxManager.stop()
+            SingBoxManager.stop(this@FlareVpnService)
         }
-        stopSelf()
+        if (startId >= 0) stopSelf(startId) else stopSelf()
+    }
+
+    private suspend fun handleCoreLost(startId: Int = -1) {
+        if (isDeinitialized) {
+            Log.i(TAG, "handleCoreLost ignored during shutdown")
+            return
+        }
+        Log.w(TAG, "Core stopped unexpectedly, keeping TUN as a blackhole")
+        SingBoxManager.markCoreLost()
+        broadcastState(connected = false, protected = SingBoxManager.isProtected)
+        if (SingBoxManager.isProtected) {
+            if (flare.client.app.data.SettingsManager(this).isAdaptiveTunnelEnabled) {
+                backgroundManager.startRecovery()
+            } else {
+                restartVpnFromSelectedProfile()
+            }
+        } else {
+            stopVpnInternal(startId)
+        }
     }
 
     internal fun broadcastState(
         connected: Boolean,
+        protected: Boolean = false,
         error: Boolean = false,
         permissionRequired: Boolean = false,
         errorMessage: String? = null,
@@ -383,6 +448,7 @@ class FlareVpnService : VpnService() {
         sendBroadcast(
                 Intent(BROADCAST_STATE).apply {
                     putExtra(EXTRA_CONNECTED, connected)
+                    putExtra(EXTRA_PROTECTED, protected)
                     putExtra(EXTRA_ERROR, error)
                     putExtra(EXTRA_ERROR_MESSAGE, errorMessage)
                     putExtra(EXTRA_PERMISSION_REQUIRED, permissionRequired)

@@ -97,10 +97,6 @@ fun AdvancedSettingsScreen(
     mtu: String,
     onMtuChange: (String) -> Unit,
 
-    tunStack: String,
-    onTunStackClick: (String) -> Unit,
-
-
     isResetChainOnDisconnect: Boolean,
     onResetChainOnDisconnectChange: (Boolean) -> Unit,
 
@@ -136,12 +132,6 @@ fun AdvancedSettingsScreen(
     val muxPaddingOptions = listOf(
         I18n.strings.option_yes to true,
         I18n.strings.option_no to false
-    )
-
-    val tunStackOptions = listOf(
-        I18n.strings.settings_label_stack.format("mixed") to "mixed",
-        I18n.strings.settings_label_stack.format("gvisor") to "gvisor",
-        I18n.strings.settings_label_stack.format("system") to "system"
     )
 
     val tlsSpoofMethodOptions = listOf("wrong-ack", "wrong-md5", "wrong-timestamp")
@@ -206,9 +196,12 @@ fun AdvancedSettingsScreen(
                                 title = I18n.strings.settings_label_packet_type,
                                 value = if (packetType != "disabled") I18n.strings.option_enable else I18n.strings.option_disable,
                                 menuItems = packetTypeOptions.mapIndexed { i, opt ->
-                                    flare.client.app.util.GlassUtils.MenuItem(i, opt.first) {
-                                        onPacketTypeClick(opt.second)
-                                    }
+                                    flare.client.app.util.GlassUtils.MenuItem(
+                                        i,
+                                        opt.first,
+                                        selected = opt.second == packetType,
+                                        onClick = { onPacketTypeClick(opt.second) }
+                                    )
                                 },
                                 hazeState = hazeState,
                                 accentColor = accentColor,
@@ -255,9 +248,12 @@ fun AdvancedSettingsScreen(
                                 title = I18n.strings.settings_label_mux_protocol,
                                 value = muxProtocol,
                                 menuItems = muxProtocolOptions.mapIndexed { i, opt ->
-                                    flare.client.app.util.GlassUtils.MenuItem(i, opt) {
-                                        onMuxProtocolClick(opt)
-                                    }
+                                    flare.client.app.util.GlassUtils.MenuItem(
+                                        i,
+                                        opt,
+                                        selected = opt == muxProtocol,
+                                        onClick = { onMuxProtocolClick(opt) }
+                                    )
                                 },
                                 hazeState = hazeState,
                                 accentColor = accentColor,
@@ -275,9 +271,12 @@ fun AdvancedSettingsScreen(
                                 title = I18n.strings.settings_label_mux_padding,
                                 value = if (muxPadding) I18n.strings.option_yes else I18n.strings.option_no,
                                 menuItems = muxPaddingOptions.mapIndexed { i, opt ->
-                                    flare.client.app.util.GlassUtils.MenuItem(i, opt.first) {
-                                        onMuxPaddingClick(opt.second)
-                                    }
+                                    flare.client.app.util.GlassUtils.MenuItem(
+                                        i,
+                                        opt.first,
+                                        selected = opt.second == muxPadding,
+                                        onClick = { onMuxPaddingClick(opt.second) }
+                                    )
                                 },
                                 hazeState = hazeState,
                                 accentColor = accentColor,
@@ -320,9 +319,12 @@ fun AdvancedSettingsScreen(
                                 title = I18n.strings.settings_label_tls_spoof_method,
                                 value = tlsSpoofMethod,
                                 menuItems = tlsSpoofMethodOptions.mapIndexed { i, opt ->
-                                    flare.client.app.util.GlassUtils.MenuItem(i, opt) {
-                                        onTlsSpoofMethodClick(opt)
-                                    }
+                                    flare.client.app.util.GlassUtils.MenuItem(
+                                        i,
+                                        opt,
+                                        selected = opt == tlsSpoofMethod,
+                                        onClick = { onTlsSpoofMethodClick(opt) }
+                                    )
                                 },
                                 hazeState = hazeState,
                                 accentColor = accentColor,
@@ -345,9 +347,12 @@ fun AdvancedSettingsScreen(
                     title = I18n.strings.settings_item_tls_fingerprint,
                     value = currentFingerprintLabel,
                     menuItems = fingerprintOptions.mapIndexed { i, opt ->
-                        flare.client.app.util.GlassUtils.MenuItem(i, opt.first) {
-                            onFingerprintClick(opt.second)
-                        }
+                        flare.client.app.util.GlassUtils.MenuItem(
+                            i,
+                            opt.first,
+                            selected = opt.second == fingerprint,
+                            onClick = { onFingerprintClick(opt.second) }
+                        )
                     },
                     hazeState = hazeState,
                     accentColor = accentColor,
@@ -377,9 +382,12 @@ fun AdvancedSettingsScreen(
                         title = I18n.strings.settings_label_remote_dns,
                         value = currentDnsModeLabel,
                         menuItems = remoteDnsModeOptions.mapIndexed { i, opt ->
-                            flare.client.app.util.GlassUtils.MenuItem(i, opt.first) {
-                                onRemoteDnsModeClick(opt.second)
-                            }
+                            flare.client.app.util.GlassUtils.MenuItem(
+                                i,
+                                opt.first,
+                                selected = opt.first == currentDnsModeLabel,
+                                onClick = { onRemoteDnsModeClick(opt.second) }
+                            )
                         },
                         hazeState = hazeState,
                         accentColor = accentColor,
@@ -402,9 +410,12 @@ fun AdvancedSettingsScreen(
                             val effectiveDnsType = if (remoteDnsType in supportedDnsTypes) remoteDnsType else (supportedDnsTypes.firstOrNull() ?: "doh")
                             val currentDnsTypeLabel = flare.client.app.data.SettingsManager.getDnsTypeLabel(effectiveDnsType)
                             val dnsTypeMenuItems = supportedDnsTypes.mapIndexed { i, typeKey ->
-                                flare.client.app.util.GlassUtils.MenuItem(i, flare.client.app.data.SettingsManager.getDnsTypeLabel(typeKey)) {
-                                    onRemoteDnsTypeClick(typeKey)
-                                }
+                                flare.client.app.util.GlassUtils.MenuItem(
+                                    i,
+                                    flare.client.app.data.SettingsManager.getDnsTypeLabel(typeKey),
+                                    selected = typeKey == effectiveDnsType,
+                                    onClick = { onRemoteDnsTypeClick(typeKey) }
+                                )
                             }
                             FlareSettingsValueItem(
                                 title = I18n.strings.settings_label_dns_type,
@@ -460,9 +471,12 @@ fun AdvancedSettingsScreen(
                                 title = I18n.strings.settings_label_secondary_dns,
                                 value = currentSecModeLabel,
                                 menuItems = secondaryDnsModeOptions.mapIndexed { i, opt ->
-                                    flare.client.app.util.GlassUtils.MenuItem(i, opt.first) {
-                                        onSecondaryRemoteDnsModeClick(opt.second)
-                                    }
+                                    flare.client.app.util.GlassUtils.MenuItem(
+                                        i,
+                                        opt.first,
+                                        selected = opt.first == currentSecModeLabel,
+                                        onClick = { onSecondaryRemoteDnsModeClick(opt.second) }
+                                    )
                                 },
                                 hazeState = hazeState,
                                 accentColor = accentColor,
@@ -484,9 +498,12 @@ fun AdvancedSettingsScreen(
                                 val effectiveSecType = if (secondaryRemoteDnsType in supportedSecTypes) secondaryRemoteDnsType else (supportedSecTypes.firstOrNull() ?: "doh")
                                 val currentSecTypeLabel = flare.client.app.data.SettingsManager.getDnsTypeLabel(effectiveSecType)
                                 val secTypeMenuItems = supportedSecTypes.mapIndexed { i, typeKey ->
-                                    flare.client.app.util.GlassUtils.MenuItem(i, flare.client.app.data.SettingsManager.getDnsTypeLabel(typeKey)) {
-                                        onSecondaryRemoteDnsTypeClick(typeKey)
-                                    }
+                                    flare.client.app.util.GlassUtils.MenuItem(
+                                        i,
+                                        flare.client.app.data.SettingsManager.getDnsTypeLabel(typeKey),
+                                        selected = typeKey == effectiveSecType,
+                                        onClick = { onSecondaryRemoteDnsTypeClick(typeKey) }
+                                    )
                                 }
                                 FlareSettingsValueItem(
                                     title = I18n.strings.settings_label_dns_type,
@@ -697,33 +714,6 @@ fun AdvancedSettingsScreen(
                     color = FlareTheme.colors.textSecondary.copy(alpha = 0.7f),
                     modifier = Modifier.padding(top = 8.dp, bottom = 24.dp, start = 4.dp)
                 )
-
-                
-                FlareSectionHeader(I18n.strings.settings_stack_header)
-                FlareSettingsValueItem(
-                    title = I18n.strings.settings_label_stack_title,
-                    value = I18n.strings.settings_label_stack.format(tunStack),
-                    menuItems = tunStackOptions.mapIndexed { i, opt ->
-                        flare.client.app.util.GlassUtils.MenuItem(i, opt.first) {
-                            onTunStackClick(opt.second)
-                        }
-                    },
-                    hazeState = hazeState,
-                    accentColor = accentColor,
-                    cornerType = DisplayItem.CornerType.ALL
-                )
-                Text(
-                    text = when (tunStack) {
-                        "mixed"  -> I18n.strings.mixedstack_desc
-                        "gvisor" -> I18n.strings.gvisorstack_desc
-                        else     -> I18n.strings.systemstack_desc
-                    },
-                    fontFamily = flare.client.app.ui.components.GeologicaRegular,
-                    fontSize = 12.sp,
-                    color = FlareTheme.colors.textSecondary.copy(alpha = 0.7f),
-                    modifier = Modifier.padding(top = 8.dp, bottom = 24.dp, start = 4.dp)
-                )
-
 
                 FlareSectionHeader(I18n.strings.servers_protocol_hysteria2_title)
                 FlareSettingsToggleItem(

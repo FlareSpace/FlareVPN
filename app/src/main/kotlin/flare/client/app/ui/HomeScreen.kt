@@ -93,7 +93,9 @@ fun HomeScreen(
 ) {
 
     val isConnected = connectionState == flare.client.app.ui.viewmodel.VpnViewModel.ConnectionState.CONNECTED
-    val isConnecting = connectionState == flare.client.app.ui.viewmodel.VpnViewModel.ConnectionState.CONNECTING || connectionState == flare.client.app.ui.viewmodel.VpnViewModel.ConnectionState.DISCONNECTING
+    val isConnecting = connectionState == flare.client.app.ui.viewmodel.VpnViewModel.ConnectionState.CONNECTING ||
+            connectionState == flare.client.app.ui.viewmodel.VpnViewModel.ConnectionState.RECONNECTING ||
+            connectionState == flare.client.app.ui.viewmodel.VpnViewModel.ConnectionState.DISCONNECTING
 
     
     val coroutineScope = rememberCoroutineScope()
@@ -213,6 +215,31 @@ fun HomeScreen(
                                         bottom = 0.dp
                                     )
                             ) {
+                                ProfileList(
+                                    items = profiles,
+                                    accentColor = Color(accentColor),
+                                    pingStyle = pingStyle,
+                                    listState = listState,
+                                    chainedProfileIds = chainedProfileIds,
+                                    onProfileChainToggle = onProfileChainToggle,
+                                    onProfileClick = onProfileClick,
+                                    onProfileDelete = onProfileDelete,
+                                    onShareProfile = onShareProfile,
+                                    onQrProfile = onQrProfile,
+                                    onEditProfileJson = onEditProfileJson,
+                                    onEditProfileSimple = onEditProfileSimple,
+                                    onProfileTest = onProfileTest,
+                                    onSubscriptionToggle = onSubscriptionToggle,
+                                    onSubscriptionDelete = onSubscriptionDelete,
+                                    onSubscriptionSpeedTest = onSubscriptionSpeedTest,
+                                    onSubscriptionUpdate = onSubscriptionUpdate,
+                                    onEditSubscriptionJson = onEditSubscriptionJson,
+                                    onSubscriptionPinToggle = onSubscriptionPinToggle,
+                                    onSubscriptionQr = onSubscriptionQr,
+                                    onSubscriptionShare = onSubscriptionShare,
+                                    onSubscriptionMerge = onSubscriptionMerge,
+                                    hazeState = hazeState
+                                )
                                 if (profiles.isEmpty()) {
                                     Text(
                                         text = I18n.strings.empty_profiles_hint,
@@ -223,32 +250,6 @@ fun HomeScreen(
                                             .align(Alignment.Center)
                                             .padding(horizontal = 32.dp),
                                         textAlign = androidx.compose.ui.text.style.TextAlign.Center
-                                    )
-                                } else {
-                                    ProfileList(
-                                        items = profiles,
-                                        accentColor = Color(accentColor),
-                                        pingStyle = pingStyle,
-                                        listState = listState,
-                                        chainedProfileIds = chainedProfileIds,
-                                        onProfileChainToggle = onProfileChainToggle,
-                                        onProfileClick = onProfileClick,
-                                        onProfileDelete = onProfileDelete,
-                                        onShareProfile = onShareProfile,
-                                        onQrProfile = onQrProfile,
-                                        onEditProfileJson = onEditProfileJson,
-                                        onEditProfileSimple = onEditProfileSimple,
-                                        onProfileTest = onProfileTest,
-                                        onSubscriptionToggle = onSubscriptionToggle,
-                                        onSubscriptionDelete = onSubscriptionDelete,
-                                        onSubscriptionSpeedTest = onSubscriptionSpeedTest,
-                                        onSubscriptionUpdate = onSubscriptionUpdate,
-                                        onEditSubscriptionJson = onEditSubscriptionJson,
-                                        onSubscriptionPinToggle = onSubscriptionPinToggle,
-                                        onSubscriptionQr = onSubscriptionQr,
-                                        onSubscriptionShare = onSubscriptionShare,
-                                        onSubscriptionMerge = onSubscriptionMerge,
-                                        hazeState = hazeState
                                     )
                                 }
                             }
@@ -335,8 +336,21 @@ fun HomeScreen(
                         horizontalAlignment = Alignment.CenterHorizontally
                     ) {
                         
-                        StatusIndicatorRow(
+                        HomeStatusBar(
                             connectionState = connectionState,
+                            showAddButton = profiles.isNotEmpty(),
+                            addButton = {
+                                FlareAddProfileButton(
+                                    isLoading = isClipboardLoading,
+                                    onClipboardClick = onClipboardClick,
+                                    onManualInputClick = onManualInputClick,
+                                    onQrScanClick = onQrScanClick,
+                                    onImportFileClick = onImportFileClick,
+                                    accentColor = Color(accentColor),
+                                    hazeState = hazeState
+                                )
+                            },
+                            contentEndPadding = 4.dp,
                             modifier = Modifier.padding(top = 4.dp)
                         )
 
@@ -361,7 +375,7 @@ fun HomeScreen(
                         Spacer(modifier = Modifier.weight(1f))
 
                         
-                        if (!isAnySubscriptionExpanded) {
+                        if (!isAnySubscriptionExpanded && profiles.isEmpty()) {
                             Column(
                                 modifier = Modifier.fillMaxWidth(),
                                 horizontalAlignment = Alignment.CenterHorizontally
@@ -374,16 +388,14 @@ fun HomeScreen(
                                     modifier = Modifier.padding(bottom = 8.dp)
                                 )
 
-                                if (profiles.isEmpty()) {
-                                    Text(
-                                        text = I18n.strings.hint_add_first_profile,
-                                        color = FlareTheme.colors.textSecondary,
-                                        fontSize = 13.sp,
-                                        fontFamily = flare.client.app.ui.components.GeologicaRegular,
-                                        modifier = Modifier.padding(start = 32.dp, end = 32.dp, bottom = 16.dp),
-                                        textAlign = androidx.compose.ui.text.style.TextAlign.Center
-                                    )
-                                }
+                                Text(
+                                    text = I18n.strings.hint_add_first_profile,
+                                    color = FlareTheme.colors.textSecondary,
+                                    fontSize = 13.sp,
+                                    fontFamily = flare.client.app.ui.components.GeologicaRegular,
+                                    modifier = Modifier.padding(start = 32.dp, end = 32.dp, bottom = 16.dp),
+                                    textAlign = androidx.compose.ui.text.style.TextAlign.Center
+                                )
 
                                 FlareClipboardButton(
                                     isLoading = isClipboardLoading,
@@ -414,8 +426,20 @@ fun HomeScreen(
                         .height(guidelineHeight),
                     contentAlignment = Alignment.BottomCenter
                 ) {
-                    StatusIndicatorRow(
+                    HomeStatusBar(
                         connectionState = connectionState,
+                        showAddButton = profiles.isNotEmpty(),
+                        addButton = {
+                            FlareAddProfileButton(
+                                isLoading = isClipboardLoading,
+                                onClipboardClick = onClipboardClick,
+                                onManualInputClick = onManualInputClick,
+                                onQrScanClick = onQrScanClick,
+                                onImportFileClick = onImportFileClick,
+                                accentColor = Color(accentColor),
+                                hazeState = hazeState
+                            )
+                        },
                         modifier = Modifier
                             .align(Alignment.TopCenter)
                             .statusBarsPadding()
@@ -484,7 +508,6 @@ fun HomeScreen(
                             }
                         }
                     }
-
                     Box(
                         modifier = Modifier
                             .weight(1f)
@@ -496,6 +519,31 @@ fun HomeScreen(
                                 bottom = 0.dp
                             )
                     ) {
+                        ProfileList(
+                            items = profiles,
+                            accentColor = Color(accentColor),
+                            pingStyle = pingStyle,
+                            listState = listState,
+                            chainedProfileIds = chainedProfileIds,
+                            onProfileChainToggle = onProfileChainToggle,
+                            onProfileClick = onProfileClick,
+                            onProfileDelete = onProfileDelete,
+                            onShareProfile = onShareProfile,
+                            onQrProfile = onQrProfile,
+                            onEditProfileJson = onEditProfileJson,
+                            onEditProfileSimple = onEditProfileSimple,
+                            onProfileTest = onProfileTest,
+                            onSubscriptionToggle = onSubscriptionToggle,
+                            onSubscriptionDelete = onSubscriptionDelete,
+                            onSubscriptionSpeedTest = onSubscriptionSpeedTest,
+                            onSubscriptionUpdate = onSubscriptionUpdate,
+                            onEditSubscriptionJson = onEditSubscriptionJson,
+                            onSubscriptionPinToggle = onSubscriptionPinToggle,
+                            onSubscriptionQr = onSubscriptionQr,
+                            onSubscriptionShare = onSubscriptionShare,
+                            onSubscriptionMerge = onSubscriptionMerge,
+                            hazeState = hazeState
+                        )
                         if (profiles.isEmpty()) {
                             Text(
                                 text = I18n.strings.empty_profiles_hint,
@@ -507,36 +555,10 @@ fun HomeScreen(
                                     .padding(horizontal = 32.dp),
                                 textAlign = androidx.compose.ui.text.style.TextAlign.Center
                             )
-                        } else {
-                            ProfileList(
-                                items = profiles,
-                                accentColor = Color(accentColor),
-                                pingStyle = pingStyle,
-                                listState = listState,
-                                chainedProfileIds = chainedProfileIds,
-                                onProfileChainToggle = onProfileChainToggle,
-                                onProfileClick = onProfileClick,
-                                onProfileDelete = onProfileDelete,
-                                onShareProfile = onShareProfile,
-                                onQrProfile = onQrProfile,
-                                onEditProfileJson = onEditProfileJson,
-                                onEditProfileSimple = onEditProfileSimple,
-                                onProfileTest = onProfileTest,
-                                onSubscriptionToggle = onSubscriptionToggle,
-                                onSubscriptionDelete = onSubscriptionDelete,
-                                onSubscriptionSpeedTest = onSubscriptionSpeedTest,
-                                onSubscriptionUpdate = onSubscriptionUpdate,
-                                onEditSubscriptionJson = onEditSubscriptionJson,
-                                onSubscriptionPinToggle = onSubscriptionPinToggle,
-                                onSubscriptionQr = onSubscriptionQr,
-                                onSubscriptionShare = onSubscriptionShare,
-                                onSubscriptionMerge = onSubscriptionMerge,
-                                hazeState = hazeState
-                            )
                         }
                     }
 
-                    if (!isAnySubscriptionExpanded) {
+                    if (!isAnySubscriptionExpanded && profiles.isEmpty()) {
                         Column(
                             modifier = Modifier
                                 .fillMaxWidth()
@@ -551,16 +573,14 @@ fun HomeScreen(
                                 modifier = Modifier.padding(bottom = 8.dp)
                             )
                             
-                            if (profiles.isEmpty()) {
-                                Text(
-                                    text = I18n.strings.hint_add_first_profile,
-                                    color = FlareTheme.colors.textSecondary,
-                                    fontSize = 13.sp,
-                                    fontFamily = flare.client.app.ui.components.GeologicaRegular,
-                                    modifier = Modifier.padding(start = 32.dp, end = 32.dp, bottom = 16.dp),
-                                    textAlign = androidx.compose.ui.text.style.TextAlign.Center
-                                )
-                            }
+                            Text(
+                                text = I18n.strings.hint_add_first_profile,
+                                color = FlareTheme.colors.textSecondary,
+                                fontSize = 13.sp,
+                                fontFamily = flare.client.app.ui.components.GeologicaRegular,
+                                modifier = Modifier.padding(start = 32.dp, end = 32.dp, bottom = 16.dp),
+                                textAlign = androidx.compose.ui.text.style.TextAlign.Center
+                            )
 
                             FlareClipboardButton(
                                 isLoading = isClipboardLoading,
@@ -662,9 +682,10 @@ private fun StatusIndicatorRow(
     
     val baseColor = when (connectionState) {
         flare.client.app.ui.viewmodel.VpnViewModel.ConnectionState.CONNECTED -> Color(0xFF34C759)
+        flare.client.app.ui.viewmodel.VpnViewModel.ConnectionState.RECONNECTING -> Color(0xFFFFC107)
         flare.client.app.ui.viewmodel.VpnViewModel.ConnectionState.DISCONNECTED -> Color(0xFF8E8E93)
         flare.client.app.ui.viewmodel.VpnViewModel.ConnectionState.CONNECTING -> if (isDark) Color(0xFF4A4A4A) else Color(0xFFBBBBBB)
-        flare.client.app.ui.viewmodel.VpnViewModel.ConnectionState.DISCONNECTING -> if (isDark) Color(0xFF4A4A4A) else Color(0xFFBBBBBB)
+        flare.client.app.ui.viewmodel.VpnViewModel.ConnectionState.DISCONNECTING -> Color(0xFFFF3B30)
     }
 
     val animatedBaseColor by animateColorAsState(
@@ -675,6 +696,7 @@ private fun StatusIndicatorRow(
 
     
     val isPulsing = connectionState == flare.client.app.ui.viewmodel.VpnViewModel.ConnectionState.CONNECTING ||
+            connectionState == flare.client.app.ui.viewmodel.VpnViewModel.ConnectionState.RECONNECTING ||
             connectionState == flare.client.app.ui.viewmodel.VpnViewModel.ConnectionState.DISCONNECTING
 
     val infiniteTransition = rememberInfiniteTransition(label = "pulse")
@@ -700,6 +722,7 @@ private fun StatusIndicatorRow(
 
     val statusText = when (connectionState) {
         flare.client.app.ui.viewmodel.VpnViewModel.ConnectionState.CONNECTED -> I18n.strings.status_connected
+        flare.client.app.ui.viewmodel.VpnViewModel.ConnectionState.RECONNECTING -> I18n.strings.status_connecting
         flare.client.app.ui.viewmodel.VpnViewModel.ConnectionState.DISCONNECTED -> I18n.strings.status_disconnected
         flare.client.app.ui.viewmodel.VpnViewModel.ConnectionState.CONNECTING -> I18n.strings.status_connecting
         flare.client.app.ui.viewmodel.VpnViewModel.ConnectionState.DISCONNECTING -> I18n.strings.status_disconnecting
@@ -725,6 +748,7 @@ private fun StatusIndicatorRow(
                 val auraColor = when (connectionState) {
                     flare.client.app.ui.viewmodel.VpnViewModel.ConnectionState.CONNECTED -> Color(0xFF34C759)
                     flare.client.app.ui.viewmodel.VpnViewModel.ConnectionState.CONNECTING -> Color(0xFF34C759)
+                    flare.client.app.ui.viewmodel.VpnViewModel.ConnectionState.RECONNECTING -> Color(0xFFFFC107)
                     flare.client.app.ui.viewmodel.VpnViewModel.ConnectionState.DISCONNECTING -> Color(0xFFFF3B30)
                     else -> Color.Transparent
                 }
@@ -748,10 +772,10 @@ private fun StatusIndicatorRow(
 
                 
                 if (overlayActiveProgress > 0f) {
-                    val overlayColor = if (connectionState == flare.client.app.ui.viewmodel.VpnViewModel.ConnectionState.CONNECTING) {
-                        Color(0xFF34C759)
-                    } else {
-                        Color(0xFFFF3B30)
+                    val overlayColor = when (connectionState) {
+                        flare.client.app.ui.viewmodel.VpnViewModel.ConnectionState.CONNECTING -> Color(0xFF34C759)
+                        flare.client.app.ui.viewmodel.VpnViewModel.ConnectionState.RECONNECTING -> Color(0xFFFFC107)
+                        else -> Color(0xFFFF3B30)
                     }
                     drawCircle(
                         color = overlayColor,
@@ -781,5 +805,32 @@ private fun StatusIndicatorRow(
                 color = FlareTheme.colors.textPrimary
             )
         }
+    }
+}
+
+@Composable
+private fun HomeStatusBar(
+    connectionState: flare.client.app.ui.viewmodel.VpnViewModel.ConnectionState,
+    showAddButton: Boolean,
+    addButton: @Composable () -> Unit,
+    modifier: Modifier = Modifier,
+    contentEndPadding: androidx.compose.ui.unit.Dp = 20.dp
+) {
+    Box(modifier = modifier.fillMaxWidth()) {
+        AnimatedVisibility(
+            visible = showAddButton,
+            enter = fadeIn(tween(200)) + scaleIn(initialScale = 0.7f),
+            exit = fadeOut(tween(140)) + scaleOut(targetScale = 0.7f),
+            modifier = Modifier
+                .align(Alignment.CenterEnd)
+                .padding(end = contentEndPadding)
+        ) {
+            addButton()
+        }
+
+        StatusIndicatorRow(
+            connectionState = connectionState,
+            modifier = Modifier.align(Alignment.Center)
+        )
     }
 }

@@ -19,7 +19,6 @@ import androidx.compose.animation.slideOutHorizontally
 import androidx.compose.animation.slideOutVertically
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.core.animateFloatAsState
-import androidx.compose.foundation.background
 import androidx.compose.foundation.pager.HorizontalPager
 import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.foundation.lazy.rememberLazyListState
@@ -35,7 +34,6 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.height
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -64,6 +62,11 @@ import flare.client.app.ui.navigation.graph.flareSettingsGraph
 import flare.client.app.ui.navigation.graph.flareHomeGraph
 import flare.client.app.ui.navigation.graph.flareEditorGraph
 import flare.client.app.ui.components.FlareBottomNav
+import flare.client.app.ui.components.BottomNavScrim
+import flare.client.app.ui.components.NavPanelGap
+import flare.client.app.ui.components.NavPanelHeight
+import flare.client.app.ui.components.rememberBottomBackdropTone
+import flare.client.app.ui.components.ClearFocusOnImeHide
 import flare.client.app.ui.components.FlareSideNav
 import flare.client.app.ui.navigation.Destination
 import flare.client.app.ui.components.FlareHomeBackground
@@ -72,7 +75,6 @@ import flare.client.app.ui.MainViewModel
 import flare.client.app.ui.SettingsViewModel
 import flare.client.app.ui.WizardViewModel
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.RectangleShape
 import androidx.compose.ui.graphics.asComposeRenderEffect
 import androidx.compose.ui.graphics.drawscope.clipPath
@@ -144,7 +146,6 @@ fun FlareApp(
     onPacketTypeClick: (String) -> Unit,
     onMuxProtocolClick: (String) -> Unit,
     onMuxPaddingClick: (Boolean) -> Unit,
-    onTunStackClick: (String) -> Unit,
     onPingStyleClick: (String) -> Unit,
     onThemeClick: (Int) -> Unit,
     onFontSelect: (String) -> Unit,
@@ -186,6 +187,8 @@ fun FlareApp(
         val isLandscape = configuration.orientation == android.content.res.Configuration.ORIENTATION_LANDSCAPE
         val context = LocalContext.current
         var isGestureNav by remember { mutableStateOf(false) }
+
+        ClearFocusOnImeHide()
 
         DisposableEffect(context) {
             fun checkGestureNav(): Boolean {
@@ -293,12 +296,31 @@ fun FlareApp(
 
 
     
-        val selectedIndex = if (currentRoute == Destination.Home.route) {
+        var pendingRootTab by remember { mutableStateOf<Int?>(null) }
+
+        val selectedIndex = pendingRootTab ?: if (currentRoute == Destination.Home.route) {
             rootPagerState.currentPage
         } else if (isSettingsDetailRoute(currentRoute)) {
             0
         } else {
             1
+        }
+
+        fun selectRootTab(index: Int) {
+            pendingRootTab = index
+            if (currentRoute != Destination.Home.route) {
+                navController.popBackStack(Destination.Home.route, inclusive = false)
+            }
+            coroutineScope.launch {
+                try {
+                    rootPagerState.animateScrollToPage(
+                        page = index,
+                        animationSpec = tween(durationMillis = ROOT_TAB_ENTER_DURATION)
+                    )
+                } finally {
+                    if (pendingRootTab == index) pendingRootTab = null
+                }
+            }
         }
 
     
@@ -537,7 +559,6 @@ fun FlareApp(
                     onPacketTypeClick = onPacketTypeClick,
                     onMuxProtocolClick = onMuxProtocolClick,
                     onMuxPaddingClick = onMuxPaddingClick,
-                    onTunStackClick = onTunStackClick,
                     onPingStyleClick = onPingStyleClick,
                     onRoutingModeClick = onRoutingModeClick,
                     onUserAgentClick = onUserAgentClick,
@@ -575,68 +596,28 @@ fun FlareApp(
             animationSpec = tween(durationMillis = 350),
             label = "bottomNavDimmingAlpha"
         )
+        val bottomBackdropTone = rememberBottomBackdropTone(
+            backgroundType = if (backgroundType == 3 && !isMainHomeScreen) 0 else backgroundType,
+            photoVisible = backgroundType == 3 && isMainHomeScreen,
+            photoSeed = settingsViewModel.composePhotoSeed
+        )
 
-        if (dimmingAlpha > 0.01f) {
-            val isDark = FlareTheme.colors.isDark
-            val dimmingColor = FlareTheme.colors.bgDark
-            
-            
-            val dimmingHeight = bottomPadding + 66.dp
-            
-            val (baseBrush, glowBrush) = if (isDark) {
-                
-                val base = Brush.verticalGradient(
-                    0.0f to Color.Transparent,
-                    0.45f to dimmingColor.copy(alpha = 0.45f),
-                    1.0f to dimmingColor.copy(alpha = 0.88f)
-                )
-                val glow = Brush.verticalGradient(
-                    0.0f to Color.Transparent,
-                    1.0f to Color.White.copy(alpha = 0.05f) 
-                )
-                base to glow
-            } else {
-                val base = Brush.verticalGradient(
-                    0.0f to Color.Transparent,
-                    0.4f to dimmingColor.copy(alpha = 0.4f),
-                    1.0f to dimmingColor.copy(alpha = 0.95f)
-                )
-                base to null
-            }
-
-            Box(
-                modifier = Modifier
-                    .align(Alignment.BottomCenter)
-                    .fillMaxWidth()
-                    .height(dimmingHeight)
-                    .graphicsLayer { alpha = dimmingAlpha }
-                    .background(brush = baseBrush)
-                    .let {
-                        if (glowBrush != null) {
-                            it.background(brush = glowBrush)
-                        } else {
-                            it
-                        }
-                    }
-            )
-        }
+        BottomNavScrim(
+            visibility = dimmingAlpha,
+            tone = bottomBackdropTone,
+            panelHeight = NavPanelHeight,
+            bottomInset = bottomPadding + NavPanelGap,
+            modifier = Modifier
+                .align(Alignment.BottomCenter)
+                .fillMaxWidth()
+        )
 
         if (showBottomNav) {
             if (isLandscape) {
                 FlareSideNav(
                     modifier = Modifier.align(Alignment.CenterStart),
                     selectedIndex = selectedIndex,
-                    onTabSelected = { index ->
-                        if (currentRoute != Destination.Home.route) {
-                            navController.popBackStack(Destination.Home.route, inclusive = false)
-                        }
-                        coroutineScope.launch { 
-                            rootPagerState.animateScrollToPage(
-                                page = index,
-                                animationSpec = tween(durationMillis = ROOT_TAB_ENTER_DURATION)
-                            )
-                        }
-                    },
+                    onTabSelected = { index -> selectRootTab(index) },
                     isVisible = isBottomNavVisible,
                     onDoubleTapPill = {
                         if (selectedIndex == 1) {
@@ -656,17 +637,7 @@ fun FlareApp(
                         .fillMaxWidth()
                         .padding(bottom = bottomPadding),
                     selectedIndex = selectedIndex,
-                    onTabSelected = { index ->
-                        if (currentRoute != Destination.Home.route) {
-                            navController.popBackStack(Destination.Home.route, inclusive = false)
-                        }
-                        coroutineScope.launch { 
-                            rootPagerState.animateScrollToPage(
-                                page = index,
-                                animationSpec = tween(durationMillis = ROOT_TAB_ENTER_DURATION)
-                            )
-                        }
-                    },
+                    onTabSelected = { index -> selectRootTab(index) },
                     isVisible = isBottomNavVisible,
                     isShrunk = settingsViewModel.composeBottomNavIsShrunk,
                     isShrunkToHome = settingsViewModel.composeBottomNavIsShrunkToHome,

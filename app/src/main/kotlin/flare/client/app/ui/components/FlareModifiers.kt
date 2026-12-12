@@ -3,11 +3,10 @@ package flare.client.app.ui.components
 import flare.client.app.ui.i18n.I18n
 
 import androidx.compose.animation.*
-import androidx.compose.animation.core.tween
 import androidx.compose.animation.core.animateDpAsState
-import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.LinearOutSlowInEasing
 import androidx.compose.animation.core.spring
+import androidx.compose.animation.core.Spring
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -187,6 +186,24 @@ private const val LIQUID_GLASS_AGSL = """
     }
 """
 
+fun glassRimBrush(isDark: Boolean, alpha: Float = 1f): Brush = Brush.verticalGradient(
+    colorStops = if (isDark) {
+        arrayOf(
+            0f to Color.White.copy(alpha = 0.12f * alpha),
+            0.3f to Color.White.copy(alpha = 0.05f * alpha),
+            0.7f to Color.White.copy(alpha = 0.04f * alpha),
+            1f to Color.White.copy(alpha = 0.08f * alpha)
+        )
+    } else {
+        arrayOf(
+            0f to Color.White.copy(alpha = 0.4f * alpha),
+            0.3f to Color.White.copy(alpha = 0.16f * alpha),
+            0.7f to Color.White.copy(alpha = 0.12f * alpha),
+            1f to Color.White.copy(alpha = 0.18f * alpha)
+        )
+    }
+)
+
 fun Modifier.flareGlass(
     isDark: Boolean,
     radius: Float = 18f,
@@ -244,49 +261,39 @@ fun Modifier.flareGlass(
 }
 
 fun Modifier.fadingEdge(
-    showTop: Boolean,
+    topFraction: Float,
     showBottom: Boolean,
-    topFadeHeight: androidx.compose.ui.unit.Dp = 16.dp,
-    bottomFadeHeight: androidx.compose.ui.unit.Dp = 16.dp
+    topFadeHeight: androidx.compose.ui.unit.Dp = 24.dp,
+    bottomFadeHeight: androidx.compose.ui.unit.Dp = 24.dp
 ): Modifier = composed {
-    val animatedTopHeight by animateDpAsState(
-        targetValue = if (showTop) topFadeHeight else 0.dp,
-        animationSpec = tween(durationMillis = 280),
-        label = "topFadeHeight"
+    val fadeSpec = spring<androidx.compose.ui.unit.Dp>(
+        dampingRatio = Spring.DampingRatioNoBouncy,
+        stiffness = Spring.StiffnessMedium
     )
     val animatedBottomHeight by animateDpAsState(
         targetValue = if (showBottom) bottomFadeHeight else 0.dp,
-        animationSpec = tween(durationMillis = 280),
+        animationSpec = fadeSpec,
         label = "bottomFadeHeight"
     )
 
-    val isDark = FlareTheme.colors.isDark
-    val animatedTopLineAlpha by animateFloatAsState(
-        targetValue = if (showTop) (if (isDark) 0.15f else 0.12f) else 0f,
-        animationSpec = tween(durationMillis = 280),
-        label = "topLineAlpha"
-    )
-    val animatedBottomLineAlpha by animateFloatAsState(
-        targetValue = if (showBottom) (if (isDark) 0.15f else 0.12f) else 0f,
-        animationSpec = tween(durationMillis = 280),
-        label = "bottomLineAlpha"
-    )
+    // Top fade tracks scroll distance directly so the masked band grows with the
+    // gesture instead of animating over time and appearing to creep over content.
+    val topHeight = topFadeHeight * topFraction.coerceIn(0f, 1f)
 
     this
         .graphicsLayer(compositingStrategy = CompositingStrategy.Offscreen)
         .drawWithContent {
             drawContent()
-            
-            val topFadeHeightPx = animatedTopHeight.toPx()
+
+            val topFadeHeightPx = topHeight.toPx()
             val bottomFadeHeightPx = animatedBottomHeight.toPx()
-            
+
             val numStops = 12
-            
+
             if (topFadeHeightPx > 0.5f) {
                 val topColors = List(numStops) { i ->
                     val progress = i.toFloat() / (numStops - 1)
-                    val alpha = 0.28f + 0.72f * (progress * progress * (3f - 2f * progress))
-                    Color.Black.copy(alpha = alpha)
+                    Color.Black.copy(alpha = smoothStep(progress))
                 }
                 drawRect(
                     brush = Brush.verticalGradient(
@@ -297,13 +304,11 @@ fun Modifier.fadingEdge(
                     blendMode = BlendMode.DstIn
                 )
             }
-            
+
             if (bottomFadeHeightPx > 0.5f) {
                 val bottomColors = List(numStops) { i ->
                     val progress = i.toFloat() / (numStops - 1)
-                    val t = 1f - progress
-                    val alpha = 0.28f + 0.72f * (t * t * (3f - 2f * t))
-                    Color.Black.copy(alpha = alpha)
+                    Color.Black.copy(alpha = smoothStep(1f - progress))
                 }
                 drawRect(
                     brush = Brush.verticalGradient(
@@ -314,26 +319,7 @@ fun Modifier.fadingEdge(
                     blendMode = BlendMode.DstIn
                 )
             }
-
-            
-            if (animatedTopLineAlpha > 0f) {
-                val lineColor = if (isDark) Color.White else Color.Black
-                drawLine(
-                    color = lineColor.copy(alpha = animatedTopLineAlpha),
-                    start = androidx.compose.ui.geometry.Offset(0f, 0f),
-                    end = androidx.compose.ui.geometry.Offset(size.width, 0f),
-                    strokeWidth = 0.5.dp.toPx()
-                )
-            }
-
-            if (animatedBottomLineAlpha > 0f) {
-                val lineColor = if (isDark) Color.White else Color.Black
-                drawLine(
-                    color = lineColor.copy(alpha = animatedBottomLineAlpha),
-                    start = androidx.compose.ui.geometry.Offset(0f, size.height),
-                    end = androidx.compose.ui.geometry.Offset(size.width, size.height),
-                    strokeWidth = 0.5.dp.toPx()
-                )
-            }
         }
 }
+
+private fun smoothStep(value: Float): Float = value * value * (3f - 2f * value)

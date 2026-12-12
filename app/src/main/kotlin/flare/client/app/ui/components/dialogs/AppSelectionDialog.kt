@@ -396,14 +396,24 @@ fun AppSelectionDialog(
                 expanded = menuExpanded,
                 onDismissRequest = { menuExpanded = false },
                 items = listOf(
-                    flare.client.app.util.GlassUtils.MenuItem(0, I18n.strings.split_mode_whitelist) {
-                        menuExpanded = false
-                        onModeSelected("whitelist")
-                    },
-                    flare.client.app.util.GlassUtils.MenuItem(1, I18n.strings.split_mode_blacklist) {
-                        menuExpanded = false
-                        onModeSelected("blacklist")
-                    }
+                    flare.client.app.util.GlassUtils.MenuItem(
+                        0,
+                        I18n.strings.split_mode_whitelist,
+                        selected = modeText == I18n.strings.split_mode_whitelist,
+                        onClick = {
+                            menuExpanded = false
+                            onModeSelected("whitelist")
+                        }
+                    ),
+                    flare.client.app.util.GlassUtils.MenuItem(
+                        1,
+                        I18n.strings.split_mode_blacklist,
+                        selected = modeText == I18n.strings.split_mode_blacklist,
+                        onClick = {
+                            menuExpanded = false
+                            onModeSelected("blacklist")
+                        }
+                    )
                 ),
                 hazeState = hazeState,
                 alignment = Alignment.TopEnd

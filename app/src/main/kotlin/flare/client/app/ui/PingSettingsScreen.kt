@@ -243,9 +243,12 @@ fun PingSettingsScreen(
                     title = I18n.strings.settings_label_ping_style,
                     value = pingStyleDisplayValue,
                     menuItems = pingStyleOptions.mapIndexed { i, opt ->
-                        flare.client.app.util.GlassUtils.MenuItem(i, opt.first) {
-                            onPingStyleClick(opt.second)
-                        }
+                        flare.client.app.util.GlassUtils.MenuItem(
+                            i,
+                            opt.first,
+                            selected = opt.second == pingStyleValue,
+                            onClick = { onPingStyleClick(opt.second) }
+                        )
                     },
                     cornerType = flare.client.app.data.model.DisplayItem.CornerType.ALL,
                     accentColor = accentColor,

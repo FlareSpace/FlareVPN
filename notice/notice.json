@@ -1,15 +1,15 @@
 {
   "id": 285,
-  "show": false,
+  "show": true,
   "min_version_code": 1,
   "max_version_code": 99999,
   "title": {
-    "ru": "stub",
-    "en": "stub"
+    "ru": "Бесплатные сервера",
+    "en": "Free servers"
   },
   "text": {
-    "ru": "stub",
-    "en": "stub"
+    "ru": "Мы добавили бесплатные сервера Flare, чтобы получить к ним доступ перейдите во вкладку 'Сервера'",
+    "en": "We've added a free Flare servers so you can access it from the Servers tab."
   },
   "action_text": {
     "ru": "Понятно",
