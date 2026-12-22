@@ -40,6 +40,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.TransformOrigin
@@ -468,6 +469,20 @@ private fun FlareGlassMenuSurface(
 ) {
     val density = androidx.compose.ui.platform.LocalDensity.current
     val isDark = FlareTheme.colors.isDark
+    val lightRimTint = FlareTheme.colors.textSecondary
+    val rimBrush = remember(isDark, lightRimTint) {
+        if (isDark) {
+            glassRimBrush(isDark = true, alpha = 0.65f)
+        } else {
+            Brush.verticalGradient(
+                colorStops = arrayOf(
+                    0f to lightRimTint.copy(alpha = 0.16f),
+                    0.5f to lightRimTint.copy(alpha = 0.20f),
+                    1f to lightRimTint.copy(alpha = 0.26f)
+                )
+            )
+        }
+    }
     val pw = widthProgress.coerceAtLeast(0f)
     val ph = heightProgress.coerceAtLeast(0f)
     val reveal = max(pw, ph).coerceIn(0f, 1f)
@@ -579,9 +594,9 @@ private fun FlareGlassMenuSurface(
                     modifier = Modifier
                         .matchParentSize()
                         .border(
-                            width = 1.dp / density.density,
-                            brush = glassRimBrush(isDark, alpha = 0.65f),
-                            shape = RoundedCornerShape(glassRadiusDp)
+                            width = if (isDark) 1.dp / density.density else 0.75.dp,
+                            brush = rimBrush,
+                            shape = RoundedCornerShape(radius)
                         )
                 )
             }

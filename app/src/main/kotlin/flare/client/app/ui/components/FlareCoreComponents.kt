@@ -69,6 +69,7 @@ import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.graphics.asComposeRenderEffect
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.platform.LocalDensity
 import kotlinx.coroutines.coroutineScope
@@ -843,6 +844,26 @@ fun FlareGlassTooltip(
             )
         ) {
             val isDark = FlareTheme.colors.isDark
+            val lightRimTint = FlareTheme.colors.textSecondary
+            val rimBrush = remember(isDark, lightRimTint) {
+                if (isDark) {
+                    Brush.verticalGradient(
+                        colorStops = arrayOf(
+                            0f to Color.White.copy(alpha = 0.24f),
+                            0.4f to Color.White.copy(alpha = 0.14f),
+                            1f to Color.White.copy(alpha = 0.16f)
+                        )
+                    )
+                } else {
+                    Brush.verticalGradient(
+                        colorStops = arrayOf(
+                            0f to lightRimTint.copy(alpha = 0.16f),
+                            0.5f to lightRimTint.copy(alpha = 0.20f),
+                            1f to lightRimTint.copy(alpha = 0.26f)
+                        )
+                    )
+                }
+            }
             val textColor = FlareTheme.colors.textPrimary
             val density = LocalDensity.current
 
@@ -850,6 +871,8 @@ fun FlareGlassTooltip(
             val ph = heightProgress.value.coerceAtLeast(0f)
             val reveal = max(pw, ph).coerceIn(0f, 1f)
             val endRadiusPx = with(density) { 18.dp.toPx() }
+            val overshootPadDp = 8.dp
+            val overshootPadPx = with(density) { overshootPadDp.toPx() }
 
             val width = contentSize.width.toFloat()
             val height = contentSize.height.toFloat()
@@ -858,10 +881,10 @@ fun FlareGlassTooltip(
             val startHeight = min(contentSize.height, blobPx).toFloat()
             val startLeft = (width - startWidth) / 2f
 
-            val shapeLeft = lerp(startLeft, 0f, pw)
-            val shapeTop = 0f
-            val shapeRight = lerp(startLeft + startWidth, width, pw)
-            val shapeBottom = lerp(startHeight, height, ph)
+            val shapeLeft = overshootPadPx + lerp(startLeft, 0f, pw)
+            val shapeTop = overshootPadPx
+            val shapeRight = overshootPadPx + lerp(startLeft + startWidth, width, pw)
+            val shapeBottom = overshootPadPx + lerp(startHeight, height, ph)
             val shapeWidth = shapeRight - shapeLeft
             val shapeHeight = shapeBottom - shapeTop
             val radius = lerp(startHeight / 2f, endRadiusPx, ph.coerceIn(0f, 1f))
@@ -890,13 +913,7 @@ fun FlareGlassTooltip(
 
             Box(
                 modifier = modifier
-                    .padding(horizontal = 24.dp, vertical = 8.dp)
-                    .widthIn(max = 280.dp)
-                    .onSizeChanged {
-                        if (contentSize != it) {
-                            contentSize = it
-                        }
-                    }
+                    .padding(horizontal = 16.dp)
                     .graphicsLayer {
                         alpha = if (measured) 1f else 0f
                         clip = true
@@ -907,8 +924,18 @@ fun FlareGlassTooltip(
                     val glassRadiusDp = radius / density.density
                     Box(
                         modifier = Modifier
-                            .offset { IntOffset(shapeLeft.roundToInt(), shapeTop.roundToInt()) }
-                            .size(with(density) { shapeWidth.toDp() }, with(density) { shapeHeight.toDp() })
+                            .layout { measurable, _ ->
+                                // Placing at zero size prevents spring overshoot from feeding back into contentSize
+                                val placeable = measurable.measure(
+                                    Constraints.fixed(
+                                        shapeWidth.roundToInt().coerceAtLeast(0),
+                                        shapeHeight.roundToInt().coerceAtLeast(0)
+                                    )
+                                )
+                                layout(0, 0) {
+                                    placeable.place(shapeLeft.roundToInt(), shapeTop.roundToInt())
+                                }
+                            }
                             .graphicsLayer { alpha = glassAlpha }
                     ) {
                         Box(
@@ -945,9 +972,9 @@ fun FlareGlassTooltip(
                             modifier = Modifier
                                 .matchParentSize()
                                 .border(
-                                    width = 1.dp / density.density,
-                                    brush = glassRimBrush(isDark, alpha = 0.65f),
-                                    shape = RoundedCornerShape(glassRadiusDp)
+                                    width = 0.75.dp,
+                                    brush = rimBrush,
+                                    shape = RoundedCornerShape(radius)
                                 )
                         )
                     }
@@ -960,6 +987,13 @@ fun FlareGlassTooltip(
                     color = textColor,
                     lineHeight = 20.sp,
                     modifier = Modifier
+                        .padding(overshootPadDp)
+                        .widthIn(max = 280.dp)
+                        .onSizeChanged {
+                            if (contentSize != it) {
+                                contentSize = it
+                            }
+                        }
                         .padding(horizontal = 16.dp, vertical = 14.dp)
                         .graphicsLayer { alpha = textAlpha }
                 )

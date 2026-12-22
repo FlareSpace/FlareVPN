@@ -58,6 +58,8 @@ import flare.client.app.ui.navigation.TransitionBlurContainer
 import flare.client.app.ui.navigation.ROOT_TAB_BLUR
 import flare.client.app.ui.navigation.ROOT_TAB_ENTER_DURATION
 import flare.client.app.ui.navigation.ROOT_TAB_EXIT_DURATION
+import flare.client.app.ui.navigation.rootTabScrollDuration
+import flare.client.app.ui.navigation.smoothScrollToPage
 import flare.client.app.ui.navigation.graph.flareSettingsGraph
 import flare.client.app.ui.navigation.graph.flareHomeGraph
 import flare.client.app.ui.navigation.graph.flareEditorGraph
@@ -178,7 +180,7 @@ fun FlareApp(
         isMaterialYou = settingsViewModel.composeIsCustomColorEnabled && settingsViewModel.composeAccentColorKey == "material_you"
     ) {
         val navController = rememberNavController()
-        val rootPagerState = rememberPagerState(initialPage = 1, pageCount = { 3 })
+        val rootPagerState = rememberPagerState(initialPage = 0, pageCount = { 4 })
         val coroutineScope = rememberCoroutineScope()
         val rootView = LocalView.current
         val navBackStackEntry by navController.currentBackStackEntryAsState()
@@ -252,7 +254,9 @@ fun FlareApp(
         val sharedSettingsScrollState = androidx.compose.foundation.rememberScrollState()
         val homeListState = rememberLazyListState()
 
-        LaunchedEffect(currentRoute, rootPagerState.currentPage) {
+        val settledRootPage = rootPagerState.settledPage
+
+        LaunchedEffect(currentRoute, settledRootPage) {
             val isBasicSettingsOrJournal = currentRoute == Destination.BasicSettings.route || currentRoute == Destination.Journal.route
             if (!isBasicSettingsOrJournal && sharedBasicSettingsScrollState.value != 0) {
                 sharedBasicSettingsScrollState.scrollTo(0)
@@ -264,11 +268,10 @@ fun FlareApp(
                 Destination.RoutingSettings.route,
                 Destination.PingSettings.route,
                 Destination.SubscriptionsSettings.route,
-                Destination.VpnSubscription.route,
                 Destination.ThemeSettings.route,
                 Destination.LanguageSettings.route,
                 Destination.Journal.route -> true
-                Destination.Home.route -> rootPagerState.currentPage == 0
+                Destination.Home.route -> settledRootPage == 2
                 else -> false
             }
             if (!isSettingsRoute && sharedSettingsScrollState.value != 0) {
@@ -281,8 +284,8 @@ fun FlareApp(
         
 
 
-    LaunchedEffect(currentRoute, rootPagerState.currentPage, wizardViewModel.composeWizardStep) {
-        val isOnServersScreen = currentRoute == Destination.Home.route && rootPagerState.currentPage == 2
+    LaunchedEffect(currentRoute, settledRootPage, wizardViewModel.composeWizardStep) {
+        val isOnServersScreen = currentRoute == Destination.Home.route && settledRootPage == 1
         if (!isOnServersScreen) {
             settingsViewModel.composeBottomNavIsShrunk = false
             settingsViewModel.composeBottomNavIsShrunkToHome = false
@@ -301,9 +304,9 @@ fun FlareApp(
         val selectedIndex = pendingRootTab ?: if (currentRoute == Destination.Home.route) {
             rootPagerState.currentPage
         } else if (isSettingsDetailRoute(currentRoute)) {
-            0
+            2
         } else {
-            1
+            0
         }
 
         fun selectRootTab(index: Int) {
@@ -311,11 +314,12 @@ fun FlareApp(
             if (currentRoute != Destination.Home.route) {
                 navController.popBackStack(Destination.Home.route, inclusive = false)
             }
+            val durationMillis = rootTabScrollDuration(rootPagerState.currentPage, index)
             coroutineScope.launch {
                 try {
-                    rootPagerState.animateScrollToPage(
-                        page = index,
-                        animationSpec = tween(durationMillis = ROOT_TAB_ENTER_DURATION)
+                    rootPagerState.smoothScrollToPage(
+                        targetPage = index,
+                        durationMillis = durationMillis
                     )
                 } finally {
                     if (pendingRootTab == index) pendingRootTab = null
@@ -326,7 +330,7 @@ fun FlareApp(
     
     val isBottomNavVisible = when (currentRoute) {
         Destination.Home.route -> {
-            if (rootPagerState.currentPage == 2) {
+            if (settledRootPage == 1) {
                 when (wizardViewModel.composeWizardStep) {
                     WizardStep.CARDS -> true
                     WizardStep.SSH_CONFIG -> wizardViewModel.isSshConfigValid
@@ -399,7 +403,7 @@ fun FlareApp(
         flare.client.app.ui.components.LocalGlassMenuOverlay provides glassMenuOverlayState
     ) {
     Box(modifier = Modifier.fillMaxSize()) {
-        val isMainHomeScreen = currentRoute == Destination.Home.route && rootPagerState.currentPage == 1
+        val isMainHomeScreen = currentRoute == Destination.Home.route && settledRootPage == 0
         val backgroundType = settingsViewModel.composeBackgroundType
         Box(
             modifier = Modifier
@@ -409,7 +413,7 @@ fun FlareApp(
         ) {
             FlareHomeBackground(
                 backgroundType = if (backgroundType == 3) 0 else backgroundType,
-                isAnimationEnabled = settingsViewModel.composeIsAnimationEnabled && (currentRoute == Destination.Home.route && (rootPagerState.currentPage == 1 || rootPagerState.currentPage == 2)),
+                isAnimationEnabled = settingsViewModel.composeIsAnimationEnabled && (currentRoute == Destination.Home.route && (settledRootPage == 0 || settledRootPage == 1)),
                 animationSpeed = settingsViewModel.composeGradientSpeed,
                 modifier = Modifier.fillMaxSize()
             )
@@ -612,20 +616,42 @@ fun FlareApp(
                 .fillMaxWidth()
         )
 
+        val swipePosition = if (
+            currentRoute == Destination.Home.route &&
+            pendingRootTab == null &&
+            rootPagerState.isScrollInProgress &&
+            kotlin.math.abs(rootPagerState.currentPageOffsetFraction) > 0.001f
+        ) {
+            (rootPagerState.currentPage + rootPagerState.currentPageOffsetFraction).coerceIn(0f, 3f)
+        } else {
+            null
+        }
+
         if (showBottomNav) {
+            val onNavArrowClick: () -> Unit = {
+                wizardViewModel.nextStep()
+                if (wizardViewModel.composeWizardStep == WizardStep.CARDS) {
+                    settingsViewModel.composeBottomNavIsShrunk = false
+                }
+            }
+            val onNavDoubleTapPill: () -> Unit = {
+                if (selectedIndex == 0) {
+                    val newShrunk = !settingsViewModel.composeBottomNavIsShrunk
+                    settingsViewModel.composeBottomNavIsShrunk = newShrunk
+                    settingsViewModel.composeBottomNavIsShrunkToHome = newShrunk
+                }
+            }
             if (isLandscape) {
                 FlareSideNav(
                     modifier = Modifier.align(Alignment.CenterStart),
                     selectedIndex = selectedIndex,
                     onTabSelected = { index -> selectRootTab(index) },
                     isVisible = isBottomNavVisible,
-                    onDoubleTapPill = {
-                        if (selectedIndex == 1) {
-                            val newShrunk = !settingsViewModel.composeBottomNavIsShrunk
-                            settingsViewModel.composeBottomNavIsShrunk = newShrunk
-                            settingsViewModel.composeBottomNavIsShrunkToHome = newShrunk
-                        }
-                    },
+                    isShrunk = settingsViewModel.composeBottomNavIsShrunk,
+                    isShrunkToHome = settingsViewModel.composeBottomNavIsShrunkToHome,
+                    swipePosition = swipePosition,
+                    onArrowClick = onNavArrowClick,
+                    onDoubleTapPill = onNavDoubleTapPill,
                     accentColorStart = Color(accentColor),
                     accentColorEnd = Color(accentEndColor),
                     hazeState = appHazeState
@@ -641,20 +667,9 @@ fun FlareApp(
                     isVisible = isBottomNavVisible,
                     isShrunk = settingsViewModel.composeBottomNavIsShrunk,
                     isShrunkToHome = settingsViewModel.composeBottomNavIsShrunkToHome,
-                    onArrowClick = {
-                        wizardViewModel.nextStep()
-                        
-                        if (wizardViewModel.composeWizardStep == WizardStep.CARDS) {
-                            settingsViewModel.composeBottomNavIsShrunk = false
-                        }
-                    },
-                    onDoubleTapPill = {
-                        if (selectedIndex == 1) {
-                            val newShrunk = !settingsViewModel.composeBottomNavIsShrunk
-                            settingsViewModel.composeBottomNavIsShrunk = newShrunk
-                            settingsViewModel.composeBottomNavIsShrunkToHome = newShrunk
-                        }
-                    },
+                    swipePosition = swipePosition,
+                    onArrowClick = onNavArrowClick,
+                    onDoubleTapPill = onNavDoubleTapPill,
                     accentColorStart = Color(accentColor),
                     accentColorEnd = Color(accentEndColor),
                     hazeState = appHazeState

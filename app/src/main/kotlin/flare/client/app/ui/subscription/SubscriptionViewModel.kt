@@ -11,6 +11,7 @@ import flare.client.app.data.auth.AuthManager
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.delay
 import flare.client.app.data.api.CreatePaymentResponse
@@ -53,11 +54,17 @@ class SubscriptionViewModel(
     private val _paymentState = MutableStateFlow<PaymentState>(PaymentState.Idle)
     val paymentState: StateFlow<PaymentState> = _paymentState.asStateFlow()
 
+    private var refreshJob: Job? = null
+
     init {
         refresh()
     }
 
     fun refresh(force: Boolean = false) {
+        if (!force && refreshJob?.isActive == true) {
+            return
+        }
+
         if (!authManager.isLoggedIn()) {
             _state.value = SubscriptionState.NotLoggedIn
             return
@@ -69,7 +76,7 @@ class SubscriptionViewModel(
             return
         }
 
-        viewModelScope.launch {
+        refreshJob = viewModelScope.launch {
             if (force || _state.value !is SubscriptionState.Success) {
                 _state.value = SubscriptionState.Loading
             } else {

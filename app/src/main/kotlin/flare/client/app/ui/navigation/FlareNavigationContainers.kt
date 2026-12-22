@@ -163,7 +163,6 @@ fun SettingsBackgroundContent(
             onRoutingSettingsClick = {},
             onPingSettingsClick = {},
             onSubscriptionsSettingsClick = {},
-            onVpnSubscriptionClick = {},
             onThemeSettingsClick = {},
             onLanguageSettingsClick = {},
             isGradientEnabled = settingsViewModel.composeIsGradientEnabled,

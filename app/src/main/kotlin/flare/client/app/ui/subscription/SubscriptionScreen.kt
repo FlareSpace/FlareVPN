@@ -52,8 +52,10 @@ import androidx.compose.foundation.gestures.detectVerticalDragGestures
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.unit.Dp
+import flare.client.app.ui.components.dialogs.ProfileQRDialog
 
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.painterResource
@@ -101,7 +103,7 @@ fun SubscriptionScreen(
     hazeState: HazeState,
     viewModel: SubscriptionViewModel,
     onImportSubscription: (String) -> Unit,
-    onBackClick: () -> Unit
+    onBackClick: (() -> Unit)? = null
 ) {
     val coroutineScope = rememberCoroutineScope()
     var isLoggedIn by remember { mutableStateOf(authManager.isLoggedIn()) }
@@ -122,6 +124,8 @@ fun SubscriptionScreen(
     var showTopUpDialog by remember { mutableStateOf(false) }
     var showTopUpMenu by remember { mutableStateOf(false) }
     var selectedKeyIdForDevices by remember { mutableStateOf<Int?>(null) }
+    var qrKeyLink by remember { mutableStateOf<Pair<String, String>?>(null) }
+    var expiredKeysExpanded by remember { mutableStateOf(false) }
 
     val paymentState by viewModel.paymentState.collectAsState()
     
@@ -161,7 +165,7 @@ fun SubscriptionScreen(
                 state = pullRefreshState,
                 indicator = {
                     androidx.compose.material3.pulltorefresh.PullToRefreshDefaults.Indicator(
-                        modifier = Modifier.align(Alignment.TopCenter).padding(top = 80.dp),
+                        modifier = Modifier.align(Alignment.TopCenter).statusBarsPadding().padding(top = 56.dp),
                         isRefreshing = isRefreshing,
                         state = pullRefreshState,
                         color = FlareTheme.colors.accent,
@@ -178,7 +182,7 @@ fun SubscriptionScreen(
                             .background(Color.Transparent)
                             .verticalScroll(scrollState)
                             .statusBarsPadding()
-                            .padding(top = 80.dp, bottom = 160.dp)
+                            .padding(top = 56.dp, bottom = 160.dp)
                             .padding(horizontal = 20.dp),
                         horizontalAlignment = Alignment.CenterHorizontally
                     ) {
@@ -240,89 +244,95 @@ fun SubscriptionScreen(
                             is SubscriptionState.Success -> {
                                 val info = currentState.info
                                 val keys = info.keys ?: emptyList()
-                                val activeKeysCount = keys.count { it.status == "active" }
-                                val expiredKeysCount = keys.count { it.status != "active" }
-                                val premiumDays = keys.filter { it.status == "active" }.sumOf { key ->
-                                    try {
-                                        val formatIn = SimpleDateFormat("yyyy-MM-dd'T'HH:mm:ss", Locale.ENGLISH).apply { timeZone = TimeZone.getTimeZone("UTC") }
-                                        val date = formatIn.parse(key.expires_at)
-                                        if (date != null) {
-                                            val diff = date.time - System.currentTimeMillis()
-                                            val days = diff / (1000 * 60 * 60 * 24)
-                                            if (days > 0) days.toInt() else 0
-                                        } else 0
-                                    } catch(e: Exception) { 0 }
-                                }
+                                val activeKeys = keys.filter { it.status == "active" }
+                                val expiredKeys = keys.filter { it.status != "active" }
+                                val activeKeysCount = activeKeys.size
+                                val expiredKeysCount = expiredKeys.size
+                                val premiumDays = activeKeys.sumOf { keyDaysRemaining(it.expires_at) }
                                 val totalUsedTraffic = keys.sumOf { it.used_traffic ?: 0L }
                                 val trafficGb = String.format(Locale.US, "%.1f GB", totalUsedTraffic / (1024.0 * 1024.0 * 1024.0))
 
-                                Text(
-                                    text = I18n.strings.sub_welcome,
-                                    color = FlareTheme.colors.textPrimary,
-                                    fontFamily = GeologicaMedium,
-                                    fontSize = 28.sp,
-                                    modifier = Modifier.fillMaxWidth().padding(bottom = 20.dp)
-                                )
+                                // Adapting hero text ink to accent luminance for light and dark presets
+                                val accentColor = FlareTheme.colors.accent
+                                val accentEndColor = FlareTheme.colors.accentEnd
+                                val useDarkHeroText = accentColor.luminance() > 0.62f
+                                val heroFg = if (useDarkHeroText) Color(0xFF0B0D12) else Color.White
+                                val heroFgMuted = if (useDarkHeroText) Color.Black.copy(alpha = 0.62f) else Color.White.copy(alpha = 0.74f)
+                                val heroFgSoft = if (useDarkHeroText) Color.Black.copy(alpha = 0.28f) else Color.White.copy(alpha = 0.34f)
+                                val heroChipBg = if (useDarkHeroText) Color.White.copy(alpha = 0.26f) else Color.White.copy(alpha = 0.16f)
+                                val heroCtaBg = if (useDarkHeroText) Color(0xFF0B0D12) else Color.White
+                                val heroCtaFg = if (useDarkHeroText) Color.White else Color(0xFF0E1118)
+                                val heroBarSolid = if (useDarkHeroText) Color(0xFF0B0D12) else Color.White.copy(alpha = 0.95f)
+                                val heroBarOutline = if (useDarkHeroText) Color(0xFF0B0D12) else Color.White.copy(alpha = 0.9f)
+                                val heroBarAccent = if (useDarkHeroText) Color.White else Color.White.copy(alpha = 0.40f)
 
                                 Box(
                                     modifier = Modifier
                                         .fillMaxWidth()
                                         .clip(RoundedCornerShape(24.dp))
                                         .background(Brush.verticalGradient(
-                                            colors = listOf(
-                                                FlareTheme.colors.accent.copy(alpha = 0.5f),
-                                                FlareTheme.colors.accent
-                                            )
+                                            colors = listOf(accentEndColor, accentColor)
                                         ))
-                                        .padding(20.dp)
                                 ) {
-                                    Column(modifier = Modifier.fillMaxWidth()) {
+                                    Box(
+                                        modifier = Modifier
+                                            .size(160.dp)
+                                            .align(Alignment.TopEnd)
+                                            .offset(x = 48.dp, y = (-48).dp)
+                                            .background(
+                                                Brush.radialGradient(
+                                                    colors = listOf(Color.White.copy(alpha = 0.22f), Color.Transparent)
+                                                ),
+                                                shape = CircleShape
+                                            )
+                                    )
+                                    Column(modifier = Modifier.fillMaxWidth().padding(20.dp)) {
                                         Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
                                             Column {
                                                 Text(
                                                     text = I18n.strings.sub_keys_header,
-                                                    color = Color.Black.copy(alpha = 0.7f),
+                                                    color = heroFgMuted,
                                                     fontFamily = GeologicaMedium,
                                                     fontSize = 12.sp
                                                 )
                                                 Spacer(modifier = Modifier.height(8.dp))
                                                 Row(verticalAlignment = Alignment.CenterVertically) {
-                                                    Box(modifier = Modifier.size(6.dp).clip(CircleShape).background(Color.Black))
-                                                    Spacer(modifier = Modifier.width(4.dp))
-                                                    Text(I18n.strings.sub_active_count.format(activeKeysCount), fontSize = 12.sp, color = Color.Black.copy(alpha = 0.7f))
+                                                    Box(modifier = Modifier.size(6.dp).clip(CircleShape).background(heroFg))
+                                                    Spacer(modifier = Modifier.width(6.dp))
+                                                    Text(I18n.strings.sub_active_count.format(activeKeysCount), fontSize = 12.sp, color = heroFgMuted)
                                                 }
                                                 Spacer(modifier = Modifier.height(4.dp))
                                                 Row(verticalAlignment = Alignment.CenterVertically) {
-                                                    Box(modifier = Modifier.size(6.dp).clip(CircleShape).background(Color.Black.copy(alpha=0.3f)))
-                                                    Spacer(modifier = Modifier.width(4.dp))
-                                                    Text(I18n.strings.sub_expired_count.format(expiredKeysCount), fontSize = 12.sp, color = Color.Black.copy(alpha = 0.7f))
+                                                    Box(modifier = Modifier.size(6.dp).clip(CircleShape).background(heroFgSoft))
+                                                    Spacer(modifier = Modifier.width(6.dp))
+                                                    Text(I18n.strings.sub_expired_count.format(expiredKeysCount), fontSize = 12.sp, color = heroFgMuted)
                                                 }
                                             }
                                             Text(
                                                 text = "Flare VPN",
-                                                color = Color.Black.copy(alpha = 0.7f),
+                                                color = heroFgMuted,
                                                 fontFamily = GeologicaMedium,
                                                 fontSize = 12.sp
                                             )
                                         }
-                                        
-                                        Spacer(modifier = Modifier.height(24.dp))
-                                        
+
+                                        Spacer(modifier = Modifier.height(22.dp))
+
                                         Text(
                                             text = I18n.strings.sub_plan_premium,
-                                            color = Color.Black.copy(alpha = 0.6f),
+                                            color = heroFgMuted,
                                             fontFamily = GeologicaRegular,
                                             fontSize = 14.sp
                                         )
                                         Text(
                                             text = I18n.strings.sub_days_left.format(premiumDays),
-                                            color = Color.Black,
+                                            color = heroFg,
                                             fontFamily = GeologicaMedium,
-                                            fontSize = 36.sp
+                                            fontSize = 34.sp
                                         )
-                                        
-                                        Spacer(modifier = Modifier.height(24.dp))
-                                        
+
+                                        Spacer(modifier = Modifier.height(22.dp))
+
                                         Row(
                                             modifier = Modifier.fillMaxWidth(),
                                             horizontalArrangement = Arrangement.SpaceBetween,
@@ -331,36 +341,36 @@ fun SubscriptionScreen(
                                             Column {
                                                 Text(
                                                     text = I18n.strings.sub_traffic_label,
-                                                    color = Color.Black.copy(alpha = 0.6f),
+                                                    color = heroFgMuted,
                                                     fontFamily = GeologicaRegular,
                                                     fontSize = 12.sp
                                                 )
                                                 Text(
                                                     text = trafficGb,
-                                                    color = Color.Black,
+                                                    color = heroFg,
                                                     fontFamily = GeologicaMedium,
-                                                    fontSize = 28.sp
+                                                    fontSize = 27.sp
                                                 )
                                             }
                                             Row(verticalAlignment = Alignment.Bottom, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-                                                Box(modifier = Modifier.width(14.dp).height(24.dp).clip(RoundedCornerShape(2.dp)).background(Color.Black))
-                                                Box(modifier = Modifier.width(14.dp).height(36.dp).clip(RoundedCornerShape(2.dp)).border(1.dp, Color.Black, RoundedCornerShape(2.dp)))
-                                                Box(modifier = Modifier.width(18.dp).height(48.dp).clip(RoundedCornerShape(2.dp)).background(Color.White))
+                                                Box(modifier = Modifier.width(14.dp).height(24.dp).clip(RoundedCornerShape(3.dp)).background(heroBarSolid))
+                                                Box(modifier = Modifier.width(14.dp).height(36.dp).clip(RoundedCornerShape(3.dp)).border(1.5.dp, heroBarOutline, RoundedCornerShape(3.dp)))
+                                                Box(modifier = Modifier.width(18.dp).height(48.dp).clip(RoundedCornerShape(3.dp)).background(heroBarAccent))
                                             }
                                         }
-                                        
-                                        Spacer(modifier = Modifier.height(24.dp))
-                                        
+
+                                        Spacer(modifier = Modifier.height(22.dp))
+
                                         Box(
                                             modifier = Modifier
                                                 .fillMaxWidth()
                                                 .clip(RoundedCornerShape(16.dp))
-                                                .background(Color.White.copy(alpha = 0.2f))
-                                                .padding(horizontal = 16.dp, vertical = 12.dp)
+                                                .background(heroChipBg)
+                                                .padding(horizontal = 16.dp, vertical = 11.dp)
                                         ) {
                                             Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                                                Text(I18n.strings.sub_sparks_label, color = Color.Black.copy(alpha = 0.7f), fontSize = 14.sp)
-                                                Text("${info.balance}", color = Color.Black, fontSize = 14.sp, fontFamily = GeologicaMedium)
+                                                Text(I18n.strings.sub_sparks_label, color = heroFgMuted, fontSize = 14.sp)
+                                                Text("${info.balance}", color = heroFg, fontSize = 14.sp, fontFamily = GeologicaMedium)
                                             }
                                         }
                                         Spacer(modifier = Modifier.height(8.dp))
@@ -368,29 +378,29 @@ fun SubscriptionScreen(
                                             modifier = Modifier
                                                 .fillMaxWidth()
                                                 .clip(RoundedCornerShape(16.dp))
-                                                .background(Color.White.copy(alpha = 0.2f))
-                                                .padding(horizontal = 16.dp, vertical = 12.dp)
+                                                .background(heroChipBg)
+                                                .padding(horizontal = 16.dp, vertical = 11.dp)
                                         ) {
                                             Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                                                Text(I18n.strings.sub_total_keys_label, color = Color.Black.copy(alpha = 0.7f), fontSize = 14.sp)
-                                                Text("${keys.size}", color = Color.Black, fontSize = 14.sp, fontFamily = GeologicaMedium)
+                                                Text(I18n.strings.sub_total_keys_label, color = heroFgMuted, fontSize = 14.sp)
+                                                Text("${keys.size}", color = heroFg, fontSize = 14.sp, fontFamily = GeologicaMedium)
                                             }
                                         }
-                                        
-                                        Spacer(modifier = Modifier.height(24.dp))
-                                        
+
+                                        Spacer(modifier = Modifier.height(22.dp))
+
                                         Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                                             val interactionSource = remember { MutableInteractionSource() }
                                             val isPressed by interactionSource.collectIsPressedAsState()
                                             val scale by animateFloatAsState(targetValue = if (isPressed) 0.97f else 1f, label = "btnScale")
-                                            
+
                                             Box(
                                                 modifier = Modifier
                                                     .weight(1f)
-                                                    .height(56.dp)
+                                                    .height(52.dp)
                                                     .graphicsLayer { scaleX = scale; scaleY = scale }
-                                                    .clip(RoundedCornerShape(28.dp))
-                                                    .background(Color.Black)
+                                                    .clip(RoundedCornerShape(26.dp))
+                                                    .background(heroCtaBg)
                                                     .clickable(interactionSource = interactionSource, indication = null) {
                                                         if (authManager.isAnonymousSession()) {
                                                             showTopUpDialog = true
@@ -400,8 +410,8 @@ fun SubscriptionScreen(
                                                     },
                                                 contentAlignment = Alignment.Center
                                             ) {
-                                                Text(I18n.strings.sub_connect_btn_text, color = Color.White, fontFamily = GeologicaMedium, fontSize = 14.sp)
-                                                
+                                                Text(I18n.strings.sub_connect_btn_text, color = heroCtaFg, fontFamily = GeologicaMedium, fontSize = 14.sp)
+
                                                 FlareGlassMenu(
                                                     expanded = showTopUpMenu,
                                                     onDismissRequest = { showTopUpMenu = false },
@@ -427,56 +437,31 @@ fun SubscriptionScreen(
 
                                 KeysSectionHeader(
                                     title = I18n.strings.sub_keys_section,
+                                    count = keys.size,
                                     onAddClick = { showAddKeyDialog = true }
                                 )
-                                val lineColor = if (FlareTheme.colors.isDark) Color.White.copy(alpha=0.15f) else Color.Black.copy(alpha=0.15f)
-                                Spacer(modifier = Modifier.height(16.dp))
-                                Box(modifier = Modifier.fillMaxWidth().height(1.dp).background(lineColor))
-                                
+
                                 if (keys.isEmpty()) {
-                                    Text(
-                                        text = I18n.strings.sub_no_active_keys,
-                                        color = FlareTheme.colors.textPrimary,
-                                        fontFamily = GeologicaMedium,
-                                        fontSize = 18.sp,
-                                        modifier = Modifier.padding(vertical = 24.dp)
-                                    )
+                                    EmptyKeysCard(onCreateClick = { showAddKeyDialog = true })
                                 } else {
-                                    val keysScrollState = rememberScrollState()
                                     Column(
-                                        modifier = Modifier
-                                            .fillMaxWidth()
-                                            .heightIn(max = 400.dp)
-                                            .graphicsLayer { compositingStrategy = CompositingStrategy.Offscreen }
-                                            .drawWithContent {
-                                                val topAlpha = (keysScrollState.value / 50f).coerceIn(0f, 1f)
-                                                val bottomAlpha = if (keysScrollState.maxValue > 0) {
-                                                    ((keysScrollState.maxValue - keysScrollState.value) / 50f).coerceIn(0f, 1f)
-                                                } else 0f
-                                                
-                                                val topFade = Color.Black.copy(alpha = 1f - (topAlpha * 0.6f))
-                                                val bottomFade = Color.Black.copy(alpha = 1f - (bottomAlpha * 0.6f))
-                                                
-                                                drawContent()
-                                                drawRect(
-                                                    brush = Brush.verticalGradient(
-                                                        0f to topFade,
-                                                        0.02f to Color.Black,
-                                                        0.98f to Color.Black,
-                                                        1f to bottomFade
-                                                    ),
-                                                    blendMode = BlendMode.DstIn
-                                                )
-                                            }
-                                            .verticalScroll(keysScrollState),
-                                        verticalArrangement = Arrangement.spacedBy(16.dp)
+                                        modifier = Modifier.fillMaxWidth(),
+                                        verticalArrangement = Arrangement.spacedBy(12.dp)
                                     ) {
-                                        Spacer(modifier = Modifier.height(0.dp))
-                                        keys.forEachIndexed { index, keyInfo ->
+                                        activeKeys.forEach { keyInfo ->
+                                            val index = keys.indexOf(keyInfo)
                                             KeyCard(
                                                 index = index,
                                                 keyInfo = keyInfo,
                                                 hazeState = hazeState,
+                                                onImportLink = { link ->
+                                                    onImportSubscription(link)
+                                                    AppNotificationManager.showNotification(
+                                                        type = NotificationType.SUCCESS,
+                                                        text = I18n.strings.sub_key_imported,
+                                                        durationSec = 3
+                                                    )
+                                                },
                                                 onCopyLink = { link ->
                                                     clipboardManager.setPrimaryClip(android.content.ClipData.newPlainText("Link", link))
                                                     AppNotificationManager.showNotification(
@@ -485,24 +470,106 @@ fun SubscriptionScreen(
                                                         durationSec = 3
                                                     )
                                                 },
+                                                onShowQr = { title, link ->
+                                                    qrKeyLink = title to link
+                                                },
                                                 onRevokeKey = { viewModel.revokeKey(keyInfo.id) },
                                                 onDeleteKey = { viewModel.deleteKey(keyInfo.id) },
                                                 onRenameKey = { newName -> viewModel.renameKey(keyInfo.id, newName) },
                                                 onOpenDevices = { selectedKeyIdForDevices = keyInfo.id }
                                             )
                                         }
-                                        Spacer(modifier = Modifier.height(0.dp))
+                                    }
+
+                                    if (expiredKeys.isNotEmpty()) {
+                                        val isGroupOpen = activeKeys.isEmpty() || expiredKeysExpanded
+                                        Spacer(modifier = Modifier.height(14.dp))
+                                        if (activeKeys.isNotEmpty()) {
+                                            Row(
+                                                modifier = Modifier
+                                                    .fillMaxWidth()
+                                                    .clip(RoundedCornerShape(10.dp))
+                                                    .clickable { expiredKeysExpanded = !expiredKeysExpanded }
+                                                    .padding(horizontal = 4.dp, vertical = 6.dp),
+                                                verticalAlignment = Alignment.CenterVertically,
+                                                horizontalArrangement = Arrangement.SpaceBetween
+                                            ) {
+                                                Text(
+                                                    text = I18n.strings.sub_expired_group.format(expiredKeys.size),
+                                                    color = FlareTheme.colors.textSecondary,
+                                                    fontFamily = GeologicaMedium,
+                                                    fontSize = 12.sp
+                                                )
+                                                val chevronRotation by animateFloatAsState(
+                                                    targetValue = if (isGroupOpen) 180f else 0f,
+                                                    animationSpec = tween(200),
+                                                    label = "expiredChevron"
+                                                )
+                                                Icon(
+                                                    painter = painterResource(R.drawable.ic_arrow_down),
+                                                    contentDescription = null,
+                                                    tint = FlareTheme.colors.textSecondary,
+                                                    modifier = Modifier
+                                                        .size(14.dp)
+                                                        .graphicsLayer { rotationZ = chevronRotation }
+                                                )
+                                            }
+                                        }
+                                        AnimatedVisibility(
+                                            visible = isGroupOpen,
+                                            enter = expandVertically() + fadeIn(),
+                                            exit = shrinkVertically() + fadeOut()
+                                        ) {
+                                            Column(
+                                                modifier = Modifier
+                                                    .fillMaxWidth()
+                                                    .padding(top = 6.dp),
+                                                verticalArrangement = Arrangement.spacedBy(12.dp)
+                                            ) {
+                                                expiredKeys.forEach { keyInfo ->
+                                                    val index = keys.indexOf(keyInfo)
+                                                    KeyCard(
+                                                        index = index,
+                                                        keyInfo = keyInfo,
+                                                        hazeState = hazeState,
+                                                        onImportLink = { link ->
+                                                            onImportSubscription(link)
+                                                            AppNotificationManager.showNotification(
+                                                                type = NotificationType.SUCCESS,
+                                                                text = I18n.strings.sub_key_imported,
+                                                                durationSec = 3
+                                                            )
+                                                        },
+                                                        onCopyLink = { link ->
+                                                            clipboardManager.setPrimaryClip(android.content.ClipData.newPlainText("Link", link))
+                                                            AppNotificationManager.showNotification(
+                                                                type = NotificationType.SUCCESS,
+                                                                text = I18n.strings.sub_link_copied,
+                                                                durationSec = 3
+                                                            )
+                                                        },
+                                                        onShowQr = { title, link ->
+                                                            qrKeyLink = title to link
+                                                        },
+                                                        onRevokeKey = { viewModel.revokeKey(keyInfo.id) },
+                                                        onDeleteKey = { viewModel.deleteKey(keyInfo.id) },
+                                                        onRenameKey = { newName -> viewModel.renameKey(keyInfo.id, newName) },
+                                                        onOpenDevices = { selectedKeyIdForDevices = keyInfo.id }
+                                                    )
+                                                }
+                                            }
+                                        }
                                     }
                                 }
-                                
-                                Box(modifier = Modifier.fillMaxWidth().height(1.dp).background(lineColor))
-                                Spacer(modifier = Modifier.height(32.dp))
-    
+
+                                Spacer(modifier = Modifier.height(24.dp))
+
                                 if (isActionLoading || isPolling) {
                                     CircularProgressIndicator(color = FlareTheme.colors.accent, modifier = Modifier.padding(16.dp))
                                 } else {
-                                    if (authManager.isAnonymousSession()) {
-                                        BindTelegramButton(onClick = {
+                                    AccountActionsCard(
+                                        isAnonymous = authManager.isAnonymousSession(),
+                                        onBindTelegram = {
                                             isPolling = true
                                             coroutineScope.launch {
                                                 val uuid = authManager.startAuthFlow()
@@ -520,9 +587,12 @@ fun SubscriptionScreen(
                                                 }
                                                 isPolling = false
                                             }
-                                        })
-                                    }
-                                    LogoutButton(authManager) { isLoggedIn = false }
+                                        },
+                                        onLogout = {
+                                            authManager.logout()
+                                            isLoggedIn = false
+                                        }
+                                    )
                                 }
                             }
                         }
@@ -533,20 +603,26 @@ fun SubscriptionScreen(
         }
         }
         }
-        }
         
         FlareSubScreenTopBar(
             title = I18n.strings.sub_manage_title,
             hazeState = hazeState,
             scrollState = scrollState,
-            onBack = onBackClick
+            onBack = onBackClick,
+            titleOffsetY = 4.dp,
+            topPadding = 2.dp,
+            bottomPadding = 6.dp,
+            collapsedHeight = 36.dp,
+            expandedHeight = 44.dp
         )
         
         if (showAddKeyDialog) {
             val currentBalance = (state as? SubscriptionState.Success)?.info?.balance ?: 0
             flare.client.app.ui.components.dialogs.GlassDialog(
                 onDismissRequest = { showAddKeyDialog = false },
-                hazeState = hazeState
+                hazeState = hazeState,
+                darkTintAlpha = 0.55f,
+                lightTintAlpha = 0.55f
             ) {
                 Column(
                     modifier = Modifier
@@ -562,7 +638,7 @@ fun SubscriptionScreen(
                     )
                     Text(
                         text = I18n.strings.sub_add_key_dialog_desc.format(currentBalance),
-                        color = FlareTheme.colors.textSecondary,
+                        color = FlareTheme.colors.textPrimary.copy(alpha = 0.80f),
                         fontFamily = GeologicaRegular,
                         fontSize = 14.sp,
                         modifier = Modifier.padding(bottom = 20.dp)
@@ -582,14 +658,14 @@ fun SubscriptionScreen(
                                 .height(48.dp)
                                 .clickable(
                                     interactionSource = remember { MutableInteractionSource() },
-                                    indication = androidx.compose.material3.ripple(bounded = true, color = FlareTheme.colors.textSecondary),
+                                    indication = androidx.compose.material3.ripple(bounded = true, color = FlareTheme.colors.textPrimary),
                                     onClick = { showAddKeyDialog = false }
                                 ),
                             contentAlignment = Alignment.Center
                         ) {
                             Text(
                                 text = I18n.strings.btn_cancel,
-                                color = FlareTheme.colors.textSecondary,
+                                color = FlareTheme.colors.textPrimary.copy(alpha = 0.78f),
                                 fontFamily = GeologicaMedium,
                                 fontSize = 15.sp
                             )
@@ -647,6 +723,18 @@ fun SubscriptionScreen(
             )
         }
 
+        val activeQr = qrKeyLink
+        if (activeQr != null) {
+            val qrBitmap = remember(activeQr.second) { QrUtils.generateQrCodeBitmap(activeQr.second) }
+            ProfileQRDialog(
+                onDismissRequest = { qrKeyLink = null },
+                qrBitmap = qrBitmap,
+                onClose = { qrKeyLink = null },
+                title = activeQr.first,
+                hazeState = hazeState
+            )
+        }
+
         val activeDevicesKey = (state as? SubscriptionState.Success)?.info?.keys?.firstOrNull { it.id == selectedKeyIdForDevices }
         if (activeDevicesKey != null) {
             val keyIndex = (state as? SubscriptionState.Success)?.info?.keys?.indexOf(activeDevicesKey) ?: 0
@@ -658,6 +746,7 @@ fun SubscriptionScreen(
             )
         }
     }
+}
 
 @Composable
 fun SectionHeader(title: String, action: @Composable (() -> Unit)? = null) {
@@ -675,14 +764,18 @@ fun SectionHeader(title: String, action: @Composable (() -> Unit)? = null) {
 }
 
 @Composable
-fun KeysSectionHeader(title: String, onAddClick: () -> Unit) {
+fun KeysSectionHeader(title: String, count: Int, onAddClick: () -> Unit) {
+    val accent = FlareTheme.colors.accent
+    val isDark = FlareTheme.colors.isDark
     Row(
-        modifier = Modifier.fillMaxWidth().padding(bottom = 12.dp),
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(bottom = 12.dp, start = 2.dp, end = 2.dp),
         horizontalArrangement = Arrangement.SpaceBetween,
         verticalAlignment = Alignment.CenterVertically
     ) {
         Row(
-            verticalAlignment = Alignment.CenterVertically,
+            verticalAlignment = Alignment.Bottom,
             horizontalArrangement = Arrangement.spacedBy(8.dp)
         ) {
             Text(
@@ -691,21 +784,300 @@ fun KeysSectionHeader(title: String, onAddClick: () -> Unit) {
                 fontFamily = GeologicaMedium,
                 color = FlareTheme.colors.textPrimary
             )
+            Text(
+                text = "$count",
+                fontSize = 13.sp,
+                fontFamily = GeologicaMedium,
+                color = FlareTheme.colors.textSecondary,
+                modifier = Modifier.padding(bottom = 2.dp)
+            )
+        }
+        Row(
+            modifier = Modifier
+                .height(34.dp)
+                .clip(RoundedCornerShape(50))
+                .background(accent.copy(alpha = if (isDark) 0.18f else 0.12f))
+                .border(1.dp, accent.copy(alpha = 0.25f), RoundedCornerShape(50))
+                .clickable(onClick = onAddClick)
+                .padding(horizontal = 12.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(5.dp)
+        ) {
+            Icon(
+                painter = painterResource(R.drawable.ic_plus),
+                contentDescription = null,
+                tint = accent,
+                modifier = Modifier.size(13.dp)
+            )
+            Text(
+                text = I18n.strings.sub_key_new_btn,
+                color = accent,
+                fontFamily = GeologicaMedium,
+                fontSize = 12.sp
+            )
+        }
+    }
+}
+
+@Composable
+private fun EmptyKeysCard(onCreateClick: () -> Unit) {
+    val isDark = FlareTheme.colors.isDark
+    val accent = FlareTheme.colors.accent
+    val cardBg = FlareTheme.colors.bgItem.copy(alpha = if (isDark) 0.78f else 0.88f)
+    val ctaTextColor = if (accent.luminance() > 0.62f) Color(0xFF0B0D12) else Color.White
+
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(22.dp))
+            .background(cardBg)
+            .border(1.dp, FlareTheme.colors.glassStroke, RoundedCornerShape(22.dp))
+            .padding(horizontal = 24.dp, vertical = 28.dp),
+        horizontalAlignment = Alignment.CenterHorizontally
+    ) {
+        Box(
+            modifier = Modifier
+                .size(48.dp)
+                .clip(RoundedCornerShape(16.dp))
+                .background(accent.copy(alpha = 0.14f)),
+            contentAlignment = Alignment.Center
+        ) {
+            Icon(
+                painter = painterResource(R.drawable.ic_vpn_key),
+                contentDescription = null,
+                tint = accent,
+                modifier = Modifier.size(22.dp)
+            )
+        }
+        Spacer(modifier = Modifier.height(12.dp))
+        Text(
+            text = I18n.strings.sub_empty_keys_title,
+            color = FlareTheme.colors.textPrimary,
+            fontFamily = GeologicaMedium,
+            fontSize = 16.sp
+        )
+        Spacer(modifier = Modifier.height(6.dp))
+        Text(
+            text = I18n.strings.sub_empty_keys_desc,
+            color = FlareTheme.colors.textSecondary,
+            fontFamily = GeologicaRegular,
+            fontSize = 13.sp,
+            textAlign = TextAlign.Center
+        )
+        Spacer(modifier = Modifier.height(16.dp))
+        Box(
+            modifier = Modifier
+                .height(40.dp)
+                .clip(RoundedCornerShape(50))
+                .background(accent)
+                .clickable(onClick = onCreateClick)
+                .padding(horizontal = 22.dp),
+            contentAlignment = Alignment.Center
+        ) {
+            Text(
+                text = I18n.strings.sub_create_key_btn,
+                color = ctaTextColor,
+                fontFamily = GeologicaMedium,
+                fontSize = 13.sp
+            )
+        }
+    }
+}
+
+@Composable
+private fun AccountActionsCard(
+    isAnonymous: Boolean,
+    onBindTelegram: () -> Unit,
+    onLogout: () -> Unit
+) {
+    val isDark = FlareTheme.colors.isDark
+    val accent = FlareTheme.colors.accent
+    val destructiveRed = if (isDark) Color(0xFFFF453A) else Color(0xFFE53935)
+    val cardBg = FlareTheme.colors.bgItem.copy(alpha = if (isDark) 0.78f else 0.88f)
+
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(20.dp))
+            .background(cardBg)
+            .border(1.dp, FlareTheme.colors.glassStroke, RoundedCornerShape(20.dp))
+    ) {
+        if (isAnonymous) {
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clickable(onClick = onBindTelegram)
+                    .padding(horizontal = 16.dp, vertical = 14.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.SpaceBetween
+            ) {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(12.dp)
+                ) {
+                    Box(
+                        modifier = Modifier
+                            .size(32.dp)
+                            .clip(RoundedCornerShape(10.dp))
+                            .background(accent.copy(alpha = 0.15f)),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Icon(
+                            painter = painterResource(R.drawable.ic_telegram),
+                            contentDescription = null,
+                            tint = accent,
+                            modifier = Modifier.size(16.dp)
+                        )
+                    }
+                    Text(
+                        text = I18n.strings.sub_bind_telegram_btn,
+                        color = FlareTheme.colors.textPrimary,
+                        fontFamily = GeologicaMedium,
+                        fontSize = 14.sp
+                    )
+                }
+                Icon(
+                    painter = painterResource(R.drawable.ic_arrow_right),
+                    contentDescription = null,
+                    tint = FlareTheme.colors.textSecondary.copy(alpha = 0.6f),
+                    modifier = Modifier.size(16.dp)
+                )
+            }
             Box(
                 modifier = Modifier
-                    .size(26.dp)
-                    .clip(RoundedCornerShape(8.dp))
-                    .background(FlareTheme.colors.accent.copy(alpha = 0.15f))
-                    .clickable(onClick = onAddClick),
-                contentAlignment = Alignment.Center
+                    .fillMaxWidth()
+                    .padding(horizontal = 16.dp)
+                    .height(1.dp)
+                    .background(FlareTheme.colors.dividerColor)
+            )
+        }
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .clickable(onClick = onLogout)
+                .padding(horizontal = 16.dp, vertical = 14.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.SpaceBetween
+        ) {
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(12.dp)
             ) {
+                Box(
+                    modifier = Modifier
+                        .size(32.dp)
+                        .clip(RoundedCornerShape(10.dp))
+                        .background(destructiveRed.copy(alpha = 0.14f)),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Icon(
+                        painter = painterResource(R.drawable.ic_logout),
+                        contentDescription = null,
+                        tint = destructiveRed,
+                        modifier = Modifier.size(16.dp)
+                    )
+                }
                 Text(
-                    text = "+",
-                    color = FlareTheme.colors.accent,
+                    text = I18n.strings.sub_logout_account_btn,
+                    color = destructiveRed,
                     fontFamily = GeologicaMedium,
-                    fontSize = 18.sp,
-                    modifier = Modifier.padding(bottom = 2.dp)
+                    fontSize = 14.sp
                 )
+            }
+            Icon(
+                painter = painterResource(R.drawable.ic_arrow_right),
+                contentDescription = null,
+                tint = FlareTheme.colors.textSecondary.copy(alpha = 0.6f),
+                modifier = Modifier.size(16.dp)
+            )
+        }
+    }
+}
+
+@Composable
+private fun ConfirmActionDialog(
+    title: String,
+    description: String,
+    confirmText: String,
+    confirmColor: Color,
+    hazeState: HazeState?,
+    onDismiss: () -> Unit,
+    onConfirm: () -> Unit
+) {
+    GlassDialog(
+        onDismissRequest = onDismiss,
+        hazeState = hazeState,
+        darkTintAlpha = 0.55f,
+        lightTintAlpha = 0.55f
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(top = 20.dp, start = 20.dp, end = 20.dp)
+        ) {
+            Text(
+                text = title,
+                color = FlareTheme.colors.textPrimary,
+                fontFamily = GeologicaMedium,
+                fontSize = 18.sp,
+                modifier = Modifier.padding(bottom = 10.dp)
+            )
+            Text(
+                text = description,
+                color = FlareTheme.colors.textPrimary.copy(alpha = 0.80f),
+                fontFamily = GeologicaRegular,
+                fontSize = 14.sp,
+                modifier = Modifier.padding(bottom = 20.dp)
+            )
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(1.dp)
+                    .background(FlareTheme.colors.dividerColor)
+            )
+            Row(modifier = Modifier.fillMaxWidth()) {
+                Box(
+                    modifier = Modifier
+                        .weight(1f)
+                        .height(48.dp)
+                        .clickable(
+                            interactionSource = remember { MutableInteractionSource() },
+                            indication = androidx.compose.material3.ripple(bounded = true, color = FlareTheme.colors.textPrimary),
+                            onClick = onDismiss
+                        ),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Text(
+                        text = I18n.strings.btn_cancel,
+                        color = FlareTheme.colors.textPrimary.copy(alpha = 0.78f),
+                        fontFamily = GeologicaMedium,
+                        fontSize = 15.sp
+                    )
+                }
+                Box(
+                    modifier = Modifier
+                        .width(1.dp)
+                        .height(48.dp)
+                        .background(FlareTheme.colors.dividerColor)
+                )
+                Box(
+                    modifier = Modifier
+                        .weight(1f)
+                        .height(48.dp)
+                        .clickable(
+                            interactionSource = remember { MutableInteractionSource() },
+                            indication = androidx.compose.material3.ripple(bounded = true, color = confirmColor),
+                            onClick = onConfirm
+                        ),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Text(
+                        text = confirmText,
+                        color = confirmColor,
+                        fontFamily = GeologicaMedium,
+                        fontSize = 15.sp
+                    )
+                }
             }
         }
     }
@@ -716,7 +1088,9 @@ fun KeyCard(
     index: Int,
     keyInfo: KeyInfo,
     hazeState: HazeState?,
+    onImportLink: (String) -> Unit,
     onCopyLink: (String) -> Unit,
+    onShowQr: (String, String) -> Unit,
     onRevokeKey: () -> Unit,
     onDeleteKey: () -> Unit,
     onRenameKey: (String) -> Unit,
@@ -724,400 +1098,407 @@ fun KeyCard(
 ) {
     var showMenu by remember { mutableStateOf(false) }
     var showRenameDialog by remember { mutableStateOf(false) }
+    var showReissueDialog by remember { mutableStateOf(false) }
+    var showDeleteDialog by remember { mutableStateOf(false) }
 
     val isActive = keyInfo.status == "active"
     val isDark = FlareTheme.colors.isDark
     val accent = FlareTheme.colors.accent
-
-    
-    val statusColor = if (isActive) Color(0xFF34C759) else Color(0xFFFF3B30)
-    val statusBg = statusColor.copy(alpha = if (isDark) 0.18f else 0.10f)
-
-    
-    val cardBrush = Brush.linearGradient(
-        colors = if (isDark) listOf(
-            statusColor.copy(alpha = 0.08f),
-            Color(0xFF1C1C1E).copy(alpha = 0.0f)
-        ) else listOf(
-            statusColor.copy(alpha = 0.05f),
-            Color.White.copy(alpha = 0.0f)
-        ),
-        start = Offset(0f, 0f),
-        end = Offset(Float.POSITIVE_INFINITY, Float.POSITIVE_INFINITY)
-    )
-    val borderColor = statusColor.copy(alpha = if (isDark) 0.25f else 0.18f)
-
-    
-    val addedCount = keyInfo.devices?.size ?: 0
-    val limit = (keyInfo.ip_limit ?: 5).coerceAtLeast(1)
-    val devicesFraction = (addedCount.toFloat() / limit.toFloat()).coerceIn(0f, 1f)
-    val devicesProgressColor = when {
-        devicesFraction >= 0.9f -> Color(0xFFFF3B30)
-        devicesFraction >= 0.6f -> Color(0xFFFF9500)
-        else -> Color(0xFF34C759)
+    val statusColor = if (isActive) FlareTheme.colors.connectedGreen else FlareTheme.colors.disconnectedRed
+    val warningColor = Color(0xFFFF9F0A)
+    val cardBg = FlareTheme.colors.bgItem.copy(alpha = if (isDark) 0.78f else 0.88f)
+    val metricsBg = if (isDark) Color.White.copy(alpha = 0.05f) else Color.Black.copy(alpha = 0.035f)
+    val pillBg = if (isDark) Color.White.copy(alpha = 0.09f) else Color.Black.copy(alpha = 0.06f)
+    val trackBg = if (isDark) Color.White.copy(alpha = 0.12f) else Color.Black.copy(alpha = 0.10f)
+    val keyTitle = keyInfo.name?.takeIf { it.isNotBlank() } ?: I18n.strings.sub_key_title.format(index + 1)
+    val planLabel = formatKeyPlan(keyInfo.plan)
+    val daysLeft = keyDaysRemaining(keyInfo.expires_at)
+    val formattedDate = formatIsoDate(keyInfo.expires_at)
+    val expiryText = if (isActive) {
+        val datePart = I18n.strings.sub_key_expires_short.format(formattedDate)
+        if (daysLeft > 0) "$datePart · ${I18n.strings.sub_days_short.format(daysLeft)}" else datePart
+    } else {
+        I18n.strings.sub_key_expired_short.format(formattedDate)
     }
 
-    
-    val infiniteTransition = rememberInfiniteTransition(label = "keyStatusPulse")
-    val pulseAlpha by infiniteTransition.animateFloat(
-        initialValue = 1f,
-        targetValue = 0.2f,
-        animationSpec = infiniteRepeatable(
-            animation = tween(900, easing = FastOutSlowInEasing),
-            repeatMode = RepeatMode.Reverse
-        ),
-        label = "keyPulseAlpha"
-    )
-    val pulseScale by infiniteTransition.animateFloat(
-        initialValue = 1f,
-        targetValue = 1.5f,
-        animationSpec = infiniteRepeatable(
-            animation = tween(900, easing = FastOutSlowInEasing),
-            repeatMode = RepeatMode.Reverse
-        ),
-        label = "keyPulseScale"
-    )
+    val addedCount = keyInfo.devices?.size ?: 0
+    val limit = (keyInfo.ip_limit ?: 5).coerceAtLeast(1)
+    val devicesRatio = (addedCount.toFloat() / limit.toFloat()).coerceIn(0f, 1f)
+    val devicesColor = when {
+        devicesRatio >= 1f -> FlareTheme.colors.disconnectedRed
+        devicesRatio >= 0.65f -> warningColor
+        else -> accent
+    }
+
+    val usedTraffic = (keyInfo.used_traffic ?: 0L).coerceAtLeast(0L)
+    val dataLimit = keyInfo.data_limit?.takeIf { it > 0L }
+    val trafficText = if (dataLimit != null) {
+        "${formatKeyBytes(usedTraffic)} / ${formatKeyBytes(dataLimit)}"
+    } else {
+        "${formatKeyBytes(usedTraffic)} / ∞"
+    }
+    val trafficRatio = if (dataLimit != null) {
+        (usedTraffic.toDouble() / dataLimit.toDouble()).toFloat().coerceIn(0f, 1f)
+    } else 0f
+    val trafficBarColor = when {
+        trafficRatio >= 0.85f -> FlareTheme.colors.disconnectedRed
+        trafficRatio >= 0.65f -> warningColor
+        else -> accent
+    }
+
+    val importTextColor = if (isActive) {
+        if (accent.luminance() > 0.62f) Color(0xFF0B0D12) else Color.White
+    } else {
+        FlareTheme.colors.textSecondary
+    }
 
     Box(
         modifier = Modifier
             .fillMaxWidth()
-            .clip(RoundedCornerShape(24.dp))
-            .background(cardBrush)
-            .border(1.dp, borderColor, RoundedCornerShape(24.dp))
+            .graphicsLayer { alpha = if (isActive) 1f else 0.78f }
+            .clip(RoundedCornerShape(22.dp))
+            .background(cardBg)
+            .border(1.dp, FlareTheme.colors.glassStroke, RoundedCornerShape(22.dp))
     ) {
-        
-        Box(
-            modifier = Modifier
-                .size(80.dp)
-                .align(Alignment.TopEnd)
-                .offset(x = 16.dp, y = (-16).dp)
-                .background(
-                    Brush.radialGradient(
-                        colors = listOf(statusColor.copy(alpha = if (isDark) 0.12f else 0.07f), Color.Transparent)
-                    ),
-                    shape = CircleShape
-                )
-        )
-
         Column(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(horizontal = 20.dp, vertical = 20.dp)
+                .padding(16.dp)
         ) {
-
-            
             Row(
                 modifier = Modifier.fillMaxWidth(),
-                verticalAlignment = Alignment.CenterVertically,
+                verticalAlignment = Alignment.Top,
                 horizontalArrangement = Arrangement.SpaceBetween
             ) {
-                
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    modifier = Modifier.weight(1f)
-                ) {
-                    Text(
-                        text = keyInfo.name ?: I18n.strings.sub_key_title.format(index + 1),
-                        color = FlareTheme.colors.textPrimary,
-                        fontSize = 17.sp,
-                        fontFamily = GeologicaMedium,
-                        maxLines = 1,
-                        overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis
-                    )
-                    Spacer(modifier = Modifier.width(4.dp))
-                    Box(
-                        modifier = Modifier
-                            .size(28.dp)
-                            .clip(RoundedCornerShape(8.dp))
-                            .clickable { showMenu = true },
-                        contentAlignment = Alignment.Center
+                Column(modifier = Modifier.weight(1f)) {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        Box(
+                            modifier = Modifier
+                                .size(8.dp)
+                                .background(statusColor, CircleShape)
+                        )
+                        Text(
+                            text = keyTitle,
+                            color = FlareTheme.colors.textPrimary,
+                            fontSize = 15.sp,
+                            fontFamily = GeologicaMedium,
+                            maxLines = 1,
+                            overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis,
+                            modifier = Modifier.weight(1f, fill = false)
+                        )
+                        if (planLabel.isNotBlank()) {
+                            Box(
+                                modifier = Modifier
+                                    .clip(RoundedCornerShape(50))
+                                    .background(pillBg)
+                                    .padding(horizontal = 8.dp, vertical = 2.dp)
+                            ) {
+                                Text(
+                                    text = planLabel,
+                                    color = FlareTheme.colors.textSecondary,
+                                    fontFamily = GeologicaMedium,
+                                    fontSize = 11.sp,
+                                    maxLines = 1
+                                )
+                            }
+                        }
+                    }
+                    Spacer(modifier = Modifier.height(4.dp))
+                    Row(
+                        modifier = Modifier.padding(start = 16.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(5.dp)
                     ) {
                         Icon(
-                            painter = painterResource(id = R.drawable.ic_edit),
-                            contentDescription = I18n.strings.sub_key_rename,
-                            tint = FlareTheme.colors.textSecondary.copy(alpha = 0.6f),
-                            modifier = Modifier.size(15.dp)
+                            painter = painterResource(id = R.drawable.ic_calendar),
+                            contentDescription = null,
+                            tint = FlareTheme.colors.textSecondary.copy(alpha = 0.75f),
+                            modifier = Modifier.size(12.dp)
                         )
-                        FlareGlassMenu(
-                            expanded = showMenu,
-                            onDismissRequest = { showMenu = false },
-                            items = listOf(
-                                GlassUtils.MenuItem(0, I18n.strings.sub_key_rename) { showRenameDialog = true },
-                                GlassUtils.MenuItem(1, I18n.strings.sub_key_delete) { onDeleteKey() }
-                            ),
-                            hazeState = hazeState,
-                            alignment = Alignment.TopStart,
-                            offset = androidx.compose.ui.unit.IntOffset(0, 0)
+                        Text(
+                            text = expiryText,
+                            color = FlareTheme.colors.textSecondary,
+                            fontFamily = GeologicaRegular,
+                            fontSize = 12.sp,
+                            maxLines = 1,
+                            overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis
                         )
                     }
                 }
 
-                Spacer(modifier = Modifier.width(8.dp))
-
-                
-                Row(
-                    modifier = Modifier
-                        .clip(RoundedCornerShape(20.dp))
-                        .background(statusBg)
-                        .padding(horizontal = 10.dp, vertical = 6.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(5.dp)
-                ) {
-                    if (isActive) {
-                        Box(
-                            modifier = Modifier
-                                .size(7.dp)
-                                .graphicsLayer {
-                                    scaleX = pulseScale
-                                    scaleY = pulseScale
-                                    alpha = pulseAlpha
-                                }
-                                .background(statusColor, CircleShape)
-                        )
-                    } else {
-                        Box(
-                            modifier = Modifier
-                                .size(7.dp)
-                                .background(statusColor, CircleShape)
+                Box {
+                    Box(
+                        modifier = Modifier
+                            .size(32.dp)
+                            .clip(CircleShape)
+                            .background(if (showMenu) pillBg else Color.Transparent)
+                            .clickable { showMenu = true },
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Icon(
+                            painter = painterResource(id = R.drawable.ic_more_vert),
+                            contentDescription = null,
+                            tint = FlareTheme.colors.textSecondary,
+                            modifier = Modifier.size(18.dp)
                         )
                     }
-                    Text(
-                        text = if (isActive) I18n.strings.sub_key_status_active else I18n.strings.sub_key_status_inactive,
-                        color = statusColor,
-                        fontFamily = GeologicaMedium,
-                        fontSize = 12.sp
+                    FlareGlassMenu(
+                        expanded = showMenu,
+                        onDismissRequest = { showMenu = false },
+                        items = listOf(
+                            GlassUtils.MenuItem(0, I18n.strings.sub_key_rename_action) {
+                                showMenu = false
+                                showRenameDialog = true
+                            },
+                            GlassUtils.MenuItem(1, I18n.strings.sub_key_reissue) {
+                                showMenu = false
+                                showReissueDialog = true
+                            },
+                            GlassUtils.MenuItem(2, I18n.strings.sub_key_delete) {
+                                showMenu = false
+                                showDeleteDialog = true
+                            }
+                        ),
+                        hazeState = hazeState,
+                        alignment = Alignment.TopEnd,
+                        offset = androidx.compose.ui.unit.IntOffset(0, 0)
                     )
                 }
             }
 
             Spacer(modifier = Modifier.height(14.dp))
 
-            
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Icon(
-                    painter = painterResource(id = R.drawable.ic_lightning),
-                    contentDescription = null,
-                    tint = FlareTheme.colors.textSecondary.copy(alpha = 0.6f),
-                    modifier = Modifier.size(13.dp)
-                )
-                Spacer(modifier = Modifier.width(5.dp))
-                Text(
-                    text = I18n.strings.sub_key_expires.format(formatIsoDate(keyInfo.expires_at)),
-                    color = FlareTheme.colors.textSecondary,
-                    fontFamily = GeologicaRegular,
-                    fontSize = 13.sp
-                )
-            }
-
-            Spacer(modifier = Modifier.height(12.dp))
-
-            
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.SpaceBetween
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clip(RoundedCornerShape(15.dp))
+                    .background(metricsBg)
+                    .border(1.dp, FlareTheme.colors.dividerColor, RoundedCornerShape(15.dp))
             ) {
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    Icon(
-                        painter = painterResource(id = R.drawable.ic_android),
-                        contentDescription = null,
-                        tint = FlareTheme.colors.textSecondary.copy(alpha = 0.6f),
-                        modifier = Modifier.size(13.dp)
-                    )
-                    Spacer(modifier = Modifier.width(5.dp))
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 14.dp, vertical = 10.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween
+                ) {
                     Text(
-                        text = I18n.strings.sub_devices_limit.format(addedCount, limit),
+                        text = I18n.strings.sub_traffic_label,
                         color = FlareTheme.colors.textSecondary,
                         fontFamily = GeologicaRegular,
-                        fontSize = 13.sp
+                        fontSize = 12.sp
                     )
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        if (dataLimit != null) {
+                            Box(
+                                modifier = Modifier
+                                    .width(64.dp)
+                                    .height(5.dp)
+                                    .clip(RoundedCornerShape(50))
+                                    .background(trackBg)
+                            ) {
+                                Box(
+                                    modifier = Modifier
+                                        .fillMaxHeight()
+                                        .fillMaxWidth(trafficRatio)
+                                        .clip(RoundedCornerShape(50))
+                                        .background(trafficBarColor)
+                                )
+                            }
+                        }
+                        Text(
+                            text = trafficText,
+                            color = FlareTheme.colors.textPrimary,
+                            fontFamily = GeologicaMedium,
+                            fontSize = 12.sp
+                        )
+                    }
                 }
-                Text(
-                    text = "${(devicesFraction * 100).toInt()}%",
-                    color = devicesProgressColor.copy(alpha = 0.85f),
-                    fontFamily = GeologicaMedium,
-                    fontSize = 12.sp
-                )
-            }
-            Spacer(modifier = Modifier.height(6.dp))
-            Box(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .height(5.dp)
-                    .clip(RoundedCornerShape(50))
-                    .background(if (isDark) Color.White.copy(alpha = 0.08f) else Color.Black.copy(alpha = 0.06f))
-            ) {
+
                 Box(
                     modifier = Modifier
-                        .fillMaxHeight()
-                        .fillMaxWidth(devicesFraction)
-                        .clip(RoundedCornerShape(50))
-                        .background(
-                            Brush.horizontalGradient(
-                                colors = listOf(
-                                    devicesProgressColor.copy(alpha = 0.7f),
-                                    devicesProgressColor
-                                )
-                            )
-                        )
+                        .fillMaxWidth()
+                        .padding(horizontal = 14.dp)
+                        .height(1.dp)
+                        .background(FlareTheme.colors.dividerColor)
                 )
+
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clickable(onClick = onOpenDevices)
+                        .padding(horizontal = 14.dp, vertical = 10.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween
+                ) {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(10.dp)
+                    ) {
+                        Text(
+                            text = I18n.strings.sub_devices_section,
+                            color = FlareTheme.colors.textSecondary,
+                            fontFamily = GeologicaRegular,
+                            fontSize = 12.sp
+                        )
+                        if (limit <= 6) {
+                            Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                                repeat(limit) { slot ->
+                                    Box(
+                                        modifier = Modifier
+                                            .width(10.dp)
+                                            .height(6.dp)
+                                            .clip(RoundedCornerShape(50))
+                                            .background(if (slot < addedCount) devicesColor else trackBg)
+                                    )
+                                }
+                            }
+                        } else {
+                            Box(
+                                modifier = Modifier
+                                    .width(64.dp)
+                                    .height(5.dp)
+                                    .clip(RoundedCornerShape(50))
+                                    .background(trackBg)
+                            ) {
+                                Box(
+                                    modifier = Modifier
+                                        .fillMaxHeight()
+                                        .fillMaxWidth(devicesRatio)
+                                        .clip(RoundedCornerShape(50))
+                                        .background(devicesColor)
+                                )
+                            }
+                        }
+                    }
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(4.dp)
+                    ) {
+                        Text(
+                            text = "$addedCount / $limit",
+                            color = FlareTheme.colors.textPrimary,
+                            fontFamily = GeologicaMedium,
+                            fontSize = 12.sp
+                        )
+                        Icon(
+                            painter = painterResource(R.drawable.ic_arrow_right),
+                            contentDescription = null,
+                            tint = FlareTheme.colors.textSecondary.copy(alpha = 0.6f),
+                            modifier = Modifier.size(14.dp)
+                        )
+                    }
+                }
             }
 
-            Spacer(modifier = Modifier.height(18.dp))
-            Box(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .height(1.dp)
-                    .background(
-                        Brush.horizontalGradient(
-                            listOf(
-                                Color.Transparent,
-                                FlareTheme.colors.dividerColor,
-                                FlareTheme.colors.dividerColor,
-                                Color.Transparent
-                            )
-                        )
+            if (keyInfo.sub_link != null) {
+                Spacer(modifier = Modifier.height(14.dp))
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    val importSource = remember { MutableInteractionSource() }
+                    val importPressed by importSource.collectIsPressedAsState()
+                    val importScale by animateFloatAsState(
+                        targetValue = if (importPressed) 0.97f else 1f,
+                        animationSpec = tween(100),
+                        label = "importScale"
                     )
-            )
-            Spacer(modifier = Modifier.height(16.dp))
+                    Row(
+                        modifier = Modifier
+                            .weight(1f)
+                            .height(40.dp)
+                            .graphicsLayer { scaleX = importScale; scaleY = importScale }
+                            .clip(RoundedCornerShape(13.dp))
+                            .background(if (isActive) accent else pillBg)
+                            .clickable(
+                                interactionSource = importSource,
+                                indication = null,
+                                onClick = { onImportLink(keyInfo.sub_link) }
+                            ),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.Center
+                    ) {
+                        Icon(
+                            painter = painterResource(R.drawable.ic_plus),
+                            contentDescription = null,
+                            tint = importTextColor,
+                            modifier = Modifier.size(14.dp)
+                        )
+                        Spacer(modifier = Modifier.width(6.dp))
+                        Text(
+                            text = I18n.strings.sub_key_import,
+                            color = importTextColor,
+                            fontFamily = GeologicaMedium,
+                            fontSize = 13.sp,
+                            maxLines = 1
+                        )
+                    }
 
-            
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(10.dp)
-            ) {
-                if (keyInfo.sub_link != null) {
-                    
-                    val interSource = remember { MutableInteractionSource() }
-                    val isPressed by interSource.collectIsPressedAsState()
-                    val scale by animateFloatAsState(
-                        targetValue = if (isPressed) 0.96f else 1f,
-                        animationSpec = tween(100), label = "copyScale"
+                    val copySource = remember { MutableInteractionSource() }
+                    val copyPressed by copySource.collectIsPressedAsState()
+                    val copyScale by animateFloatAsState(
+                        targetValue = if (copyPressed) 0.95f else 1f,
+                        animationSpec = tween(100),
+                        label = "copyScale"
                     )
                     Box(
                         modifier = Modifier
-                            .weight(2f)
-                            .height(46.dp)
-                            .graphicsLayer { scaleX = scale; scaleY = scale }
-                            .clip(RoundedCornerShape(16.dp))
-                            .background(
-                                Brush.horizontalGradient(
-                                    listOf(accent, accent.copy(alpha = 0.8f))
-                                )
-                            )
+                            .size(40.dp)
+                            .graphicsLayer { scaleX = copyScale; scaleY = copyScale }
+                            .clip(RoundedCornerShape(13.dp))
+                            .background(pillBg)
+                            .border(1.dp, FlareTheme.colors.glassStroke, RoundedCornerShape(13.dp))
                             .clickable(
-                                interactionSource = interSource,
+                                interactionSource = copySource,
                                 indication = null,
                                 onClick = { onCopyLink(keyInfo.sub_link) }
                             ),
                         contentAlignment = Alignment.Center
                     ) {
-                        Row(
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(7.dp)
-                        ) {
-                            Icon(
-                                painter = painterResource(R.drawable.ic_copy),
-                                contentDescription = null,
-                                tint = Color.White,
-                                modifier = Modifier.size(15.dp)
-                            )
-                            Text(
-                                text = I18n.strings.sub_key_copy,
-                                color = Color.White,
-                                fontFamily = GeologicaMedium,
-                                fontSize = 14.sp
-                            )
-                        }
+                        Icon(
+                            painter = painterResource(R.drawable.ic_copy),
+                            contentDescription = I18n.strings.sub_key_copy,
+                            tint = FlareTheme.colors.textPrimary,
+                            modifier = Modifier.size(16.dp)
+                        )
+                    }
+
+                    val qrSource = remember { MutableInteractionSource() }
+                    val qrPressed by qrSource.collectIsPressedAsState()
+                    val qrScale by animateFloatAsState(
+                        targetValue = if (qrPressed) 0.95f else 1f,
+                        animationSpec = tween(100),
+                        label = "qrScale"
+                    )
+                    Box(
+                        modifier = Modifier
+                            .size(40.dp)
+                            .graphicsLayer { scaleX = qrScale; scaleY = qrScale }
+                            .clip(RoundedCornerShape(13.dp))
+                            .background(pillBg)
+                            .border(1.dp, FlareTheme.colors.glassStroke, RoundedCornerShape(13.dp))
+                            .clickable(
+                                interactionSource = qrSource,
+                                indication = null,
+                                onClick = { onShowQr(keyTitle, keyInfo.sub_link) }
+                            ),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Icon(
+                            painter = painterResource(R.drawable.ic_qr),
+                            contentDescription = I18n.strings.menu_qr_code,
+                            tint = FlareTheme.colors.textPrimary,
+                            modifier = Modifier.size(16.dp)
+                        )
                     }
                 }
-
-                
-                val reissueSource = remember { MutableInteractionSource() }
-                val reissuePressed by reissueSource.collectIsPressedAsState()
-                val reissueScale by animateFloatAsState(
-                    targetValue = if (reissuePressed) 0.96f else 1f,
-                    animationSpec = tween(100), label = "reissueScale"
-                )
-                val destructiveRed = Color(0xFFFF3B30)
-                Box(
-                    modifier = Modifier
-                        .size(46.dp)
-                        .graphicsLayer { scaleX = reissueScale; scaleY = reissueScale }
-                        .clip(RoundedCornerShape(16.dp))
-                        .background(destructiveRed.copy(alpha = if (isDark) 0.12f else 0.08f))
-                        .border(1.dp, destructiveRed.copy(alpha = 0.35f), RoundedCornerShape(16.dp))
-                        .clickable(
-                            interactionSource = reissueSource,
-                            indication = null,
-                            onClick = onRevokeKey
-                        ),
-                    contentAlignment = Alignment.Center
-                ) {
-                    Icon(
-                        painter = painterResource(R.drawable.ic_refresh),
-                        contentDescription = I18n.strings.sub_key_reissue,
-                        tint = destructiveRed,
-                        modifier = Modifier.size(18.dp)
-                    )
-                }
-            }
-
-            Spacer(modifier = Modifier.height(12.dp))
-
-            
-            
-            val toggleBg = if (isDark) Color.White.copy(alpha = 0.07f) else Color.Black.copy(alpha = 0.04f)
-            val toggleContent = FlareTheme.colors.textSecondary
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .clip(RoundedCornerShape(14.dp))
-                    .background(toggleBg)
-                    .clickable(onClick = onOpenDevices)
-                    .padding(horizontal = 14.dp, vertical = 11.dp),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.SpaceBetween
-            ) {
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(8.dp)
-                ) {
-                    Icon(
-                        painter = painterResource(R.drawable.ic_android),
-                        contentDescription = null,
-                        tint = toggleContent,
-                        modifier = Modifier.size(15.dp)
-                    )
-                    Text(
-                        text = I18n.strings.sub_devices_section,
-                        color = toggleContent,
-                        fontFamily = GeologicaMedium,
-                        fontSize = 13.sp
-                    )
-                    
-                    if (addedCount > 0) {
-                        Box(
-                            modifier = Modifier
-                                .clip(RoundedCornerShape(8.dp))
-                                .background(accent.copy(alpha = 0.15f))
-                                .padding(horizontal = 7.dp, vertical = 2.dp)
-                        ) {
-                            Text(
-                                text = "$addedCount",
-                                color = accent,
-                                fontFamily = GeologicaMedium,
-                                fontSize = 11.sp
-                            )
-                        }
-                    }
-                }
-                Icon(
-                    painter = painterResource(R.drawable.ic_arrow_right),
-                    contentDescription = null,
-                    tint = toggleContent.copy(alpha = 0.6f),
-                    modifier = Modifier.size(16.dp)
-                )
             }
         }
     }
@@ -1125,9 +1506,11 @@ fun KeyCard(
     if (showRenameDialog) {
         val currentKeyName = keyInfo.name ?: I18n.strings.sub_key_title.format(index + 1)
         var newName by remember(showRenameDialog) { mutableStateOf(keyInfo.name ?: "") }
-        flare.client.app.ui.components.dialogs.GlassDialog(
+        GlassDialog(
             onDismissRequest = { showRenameDialog = false },
-            hazeState = hazeState
+            hazeState = hazeState,
+            darkTintAlpha = 0.55f,
+            lightTintAlpha = 0.55f
         ) {
             Column(
                 modifier = Modifier
@@ -1146,7 +1529,7 @@ fun KeyCard(
                     modifier = Modifier
                         .fillMaxWidth()
                         .clip(RoundedCornerShape(12.dp))
-                        .background(if (FlareTheme.colors.isDark) Color.White.copy(alpha=0.05f) else Color.Black.copy(alpha=0.05f))
+                        .background(if (FlareTheme.colors.isDark) Color.White.copy(alpha = 0.05f) else Color.Black.copy(alpha = 0.05f))
                         .padding(horizontal = 16.dp, vertical = 14.dp)
                 ) {
                     androidx.compose.foundation.text.BasicTextField(
@@ -1196,7 +1579,7 @@ fun KeyCard(
                     ) {
                         Text(
                             text = I18n.strings.btn_cancel,
-                            color = FlareTheme.colors.textSecondary,
+                            color = FlareTheme.colors.textPrimary.copy(alpha = 0.78f),
                             fontFamily = GeologicaMedium,
                             fontSize = 15.sp
                         )
@@ -1231,6 +1614,36 @@ fun KeyCard(
                 }
             }
         }
+    }
+
+    if (showReissueDialog) {
+        ConfirmActionDialog(
+            title = I18n.strings.sub_reissue_dialog_title,
+            description = I18n.strings.sub_reissue_dialog_desc.format(keyTitle),
+            confirmText = I18n.strings.sub_key_reissue,
+            confirmColor = warningColor,
+            hazeState = hazeState,
+            onDismiss = { showReissueDialog = false },
+            onConfirm = {
+                showReissueDialog = false
+                onRevokeKey()
+            }
+        )
+    }
+
+    if (showDeleteDialog) {
+        ConfirmActionDialog(
+            title = I18n.strings.sub_delete_dialog_title,
+            description = I18n.strings.sub_delete_dialog_desc.format(keyTitle),
+            confirmText = I18n.strings.sub_key_delete,
+            confirmColor = FlareTheme.colors.disconnectedRed,
+            hazeState = hazeState,
+            onDismiss = { showDeleteDialog = false },
+            onConfirm = {
+                showDeleteDialog = false
+                onDeleteKey()
+            }
+        )
     }
 }
 
@@ -1684,6 +2097,37 @@ fun BindTelegramButton(onClick: () -> Unit) {
     }
 }
 
+private fun keyDaysRemaining(isoString: String): Int {
+    return try {
+        val formatIn = SimpleDateFormat("yyyy-MM-dd'T'HH:mm:ss", Locale.ENGLISH).apply {
+            timeZone = TimeZone.getTimeZone("UTC")
+        }
+        val date = formatIn.parse(isoString) ?: return 0
+        val diff = date.time - System.currentTimeMillis()
+        val days = diff / (1000L * 60L * 60L * 24L)
+        if (days > 0) days.toInt() else 0
+    } catch (_: Exception) {
+        0
+    }
+}
+
+private fun formatKeyPlan(raw: String): String {
+    if (raw.isBlank()) return ""
+    return raw.replace("_", " ").replaceFirstChar {
+        if (it.isLowerCase()) it.titlecase(Locale.ENGLISH) else it.toString()
+    }
+}
+
+private fun formatKeyBytes(bytes: Long): String {
+    val gb = bytes / (1024.0 * 1024.0 * 1024.0)
+    val mb = bytes / (1024.0 * 1024.0)
+    return when {
+        gb >= 1.0 -> String.format(Locale.US, "%.1f GB", gb)
+        mb >= 1.0 -> String.format(Locale.US, "%.0f MB", mb)
+        else -> "0 MB"
+    }
+}
+
 fun formatIsoDate(isoString: String): String {
     return try {
         val locale = if (I18n.strings == flare.client.app.ui.i18n.RuFlareStrings) Locale.forLanguageTag("ru") else Locale.ENGLISH
@@ -1786,16 +2230,11 @@ fun SubscriptionSkeleton() {
         modifier = Modifier
             .fillMaxSize()
             .statusBarsPadding()
-            .padding(top = 80.dp, bottom = 160.dp)
+            .padding(top = 56.dp, bottom = 160.dp)
             .padding(horizontal = 20.dp),
         horizontalAlignment = Alignment.CenterHorizontally
     ) {
         
-        
-        Box(modifier = Modifier.fillMaxWidth().padding(bottom = 20.dp)) {
-             Box(modifier = Modifier.width(180.dp).height(34.dp).clip(RoundedCornerShape(8.dp)).background(skeletonBrush))
-        }
-
         
         Box(
             modifier = Modifier
@@ -1807,26 +2246,42 @@ fun SubscriptionSkeleton() {
         Spacer(modifier = Modifier.height(24.dp))
         
         
-        Row(modifier = Modifier.fillMaxWidth().padding(bottom = 12.dp), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
-             Row(
-                 verticalAlignment = Alignment.CenterVertically,
-                 horizontalArrangement = Arrangement.spacedBy(8.dp)
-             ) {
-                 Box(modifier = Modifier.width(100.dp).height(24.dp).clip(RoundedCornerShape(6.dp)).background(skeletonBrush))
-                 Box(modifier = Modifier.size(26.dp).clip(RoundedCornerShape(8.dp)).background(skeletonBrush))
-             }
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(bottom = 12.dp),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Box(
+                modifier = Modifier
+                    .width(104.dp)
+                    .height(24.dp)
+                    .clip(RoundedCornerShape(8.dp))
+                    .background(skeletonBrush)
+            )
+            Box(
+                modifier = Modifier
+                    .width(84.dp)
+                    .height(34.dp)
+                    .clip(RoundedCornerShape(50))
+                    .background(skeletonBrush)
+            )
         }
-        
-        
-        Box(modifier = Modifier.fillMaxWidth().height(1.dp).background(skeletonBrush))
-        Spacer(modifier = Modifier.height(16.dp))
-        
-        
+
         Box(
             modifier = Modifier
                 .fillMaxWidth()
-                .height(200.dp)
-                .clip(RoundedCornerShape(24.dp))
+                .height(176.dp)
+                .clip(RoundedCornerShape(22.dp))
+                .background(skeletonBrush)
+        )
+        Spacer(modifier = Modifier.height(12.dp))
+        Box(
+            modifier = Modifier
+                .fillMaxWidth()
+                .height(176.dp)
+                .clip(RoundedCornerShape(22.dp))
                 .background(skeletonBrush)
         )
     }
@@ -1857,7 +2312,9 @@ fun TopUpDialog(
     GlassDialog(
         onDismissRequest = onDismiss,
         hazeState = hazeState,
-        maxWidthDp = 340
+        maxWidthDp = 340,
+        darkTintAlpha = 0.55f,
+        lightTintAlpha = 0.55f
     ) {
         AnimatedContent(
             targetState = if (step < 3) 1 else 2,
@@ -1909,7 +2366,7 @@ fun TopUpDialog(
 
                     Text(
                         text = I18n.strings.sub_topup_desc,
-                        color = FlareTheme.colors.textSecondary,
+                        color = FlareTheme.colors.textPrimary.copy(alpha = 0.80f),
                         fontSize = 14.sp,
                         fontFamily = GeologicaRegular,
                         modifier = Modifier.padding(bottom = 20.dp)
@@ -2064,7 +2521,7 @@ fun TopUpDialog(
                             )
                             Text(
                                 text = I18n.strings.sub_payment_desc,
-                                color = FlareTheme.colors.textSecondary,
+                                color = FlareTheme.colors.textPrimary.copy(alpha = 0.80f),
                                 fontSize = 14.sp,
                                 textAlign = androidx.compose.ui.text.style.TextAlign.Center,
                                 modifier = Modifier.padding(bottom = 16.dp)
@@ -2110,7 +2567,7 @@ fun TopUpDialog(
                             Spacer(modifier = Modifier.height(16.dp))
                             Text(
                                 text = I18n.strings.sub_payment_waiting,
-                                color = FlareTheme.colors.textSecondary.copy(alpha = 0.8f),
+                                color = FlareTheme.colors.textPrimary.copy(alpha = 0.72f),
                                 fontSize = 12.sp
                             )
                         }
@@ -2242,7 +2699,7 @@ fun CoinCard(
                 Spacer(modifier = Modifier.height(2.dp))
                 Text(
                     text = description,
-                    color = FlareTheme.colors.textSecondary,
+                    color = FlareTheme.colors.textPrimary.copy(alpha = 0.72f),
                     fontFamily = GeologicaRegular,
                     fontSize = 12.sp,
                     lineHeight = 16.sp
@@ -2323,7 +2780,7 @@ fun SparksCard(
                 Spacer(modifier = Modifier.height(2.dp))
                 Text(
                     text = description,
-                    color = FlareTheme.colors.textSecondary,
+                    color = FlareTheme.colors.textPrimary.copy(alpha = 0.72f),
                     fontFamily = GeologicaRegular,
                     fontSize = 12.sp,
                     lineHeight = 16.sp

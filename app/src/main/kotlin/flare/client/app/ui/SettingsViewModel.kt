@@ -15,7 +15,7 @@ import flare.client.app.ui.manager.ThemeManager
 class SettingsViewModel : ViewModel() {
     
     
-    var composeBottomNavTabIndex by mutableStateOf(1)
+    var composeBottomNavTabIndex by mutableStateOf(0)
     var composeBottomNavIsShrunk by mutableStateOf(false)
     var composeBottomNavIsShrunkToHome by mutableStateOf(false)
     var composeBottomNavIsVisible by mutableStateOf(true)

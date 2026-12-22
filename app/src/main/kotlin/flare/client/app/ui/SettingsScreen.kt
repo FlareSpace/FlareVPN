@@ -45,7 +45,6 @@ fun SettingsScreen(
     onRoutingSettingsClick: (android.view.View) -> Unit,
     onPingSettingsClick: (android.view.View) -> Unit,
     onSubscriptionsSettingsClick: (android.view.View) -> Unit,
-    onVpnSubscriptionClick: (android.view.View) -> Unit,
     onThemeSettingsClick: (android.view.View) -> Unit,
     onLanguageSettingsClick: (android.view.View) -> Unit,
     isGradientEnabled: Boolean,
@@ -139,17 +138,6 @@ fun SettingsScreen(
                     iconBgColor = Color(0xFFFF9500)
                 )
 
-                Spacer(modifier = Modifier.height(24.dp))
-
-                FlareSectionHeader(text = "Flare VPN")
-                
-                FlareSettingsItem(
-                    title = strings.sub_manage_title,
-                    icon = R.drawable.ic_settings_dashboard,
-                    cornerType = DisplayItem.CornerType.ALL,
-                    onClick = onVpnSubscriptionClick,
-                    iconBgColor = Color(0xFF5856D6)
-                )
                 Spacer(modifier = Modifier.height(16.dp))
 
                 Text(

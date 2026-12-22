@@ -46,6 +46,8 @@ fun GlassDialog(
     onDismissRequest: () -> Unit,
     maxWidthDp: Int = 340,
     hazeState: HazeState? = null,
+    darkTintAlpha: Float = 0.30f,
+    lightTintAlpha: Float = 0.30f,
     content: @Composable () -> Unit
 ) {
     Dialog(
@@ -117,8 +119,8 @@ fun GlassDialog(
                     .let {
                         if (hazeState != null) {
                             val isDark = FlareTheme.colors.isDark
-                            val darkTint = Color(0xFF1A1A1A).copy(alpha = 0.30f)
-                            val lightTint = Color.White.copy(alpha = 0.30f)
+                            val darkTint = Color(0xFF1A1A1A).copy(alpha = darkTintAlpha)
+                            val lightTint = Color.White.copy(alpha = lightTintAlpha)
                             val dialogStyle = HazeMaterials.thin().then {
                                 colorEffects(listOf(HazeColorEffect.tint(if (isDark) darkTint else lightTint)))
                                 noiseFactor(0f)

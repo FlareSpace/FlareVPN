@@ -1,7 +1,6 @@
 package flare.client.app.ui.navigation.graph
 
 import androidx.compose.foundation.lazy.LazyListState
-import androidx.compose.animation.core.tween
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.pager.HorizontalPager
 import androidx.compose.foundation.pager.PagerState
@@ -32,6 +31,8 @@ import flare.client.app.ui.navigation.ROOT_TAB_BLUR
 import flare.client.app.ui.navigation.ROOT_TAB_ENTER_DURATION
 import flare.client.app.ui.navigation.ROOT_TAB_EXIT_DURATION
 import flare.client.app.ui.navigation.TransitionBlurContainer
+import flare.client.app.ui.navigation.rootTabScrollDuration
+import flare.client.app.ui.navigation.smoothScrollToPage
 import flare.client.app.ui.subscription.SubscriptionViewModel
 import flare.client.app.ui.theme.FlareTheme
 import kotlinx.coroutines.CoroutineScope
@@ -75,30 +76,29 @@ internal fun NavGraphBuilder.flareHomeGraph(
             androidx.compose.runtime.CompositionLocalProvider(
                 androidx.compose.foundation.LocalOverscrollFactory provides null
             ) {
+                val context = LocalContext.current
+                val settings = remember { SettingsManager(context) }
+                val authManager = remember { AuthManager(context, settings) }
+                val application = context.applicationContext as android.app.Application
+                // Sharing subscription state between server creation and dashboard tabs
+                val subscriptionViewModel = androidx.lifecycle.viewmodel.compose.viewModel<SubscriptionViewModel>(
+                    factory = object : androidx.lifecycle.ViewModelProvider.Factory {
+                        override fun <T : androidx.lifecycle.ViewModel> create(modelClass: Class<T>): T {
+                            @Suppress("UNCHECKED_CAST")
+                            return SubscriptionViewModel(application, authManager, settings) as T
+                        }
+                    }
+                )
+
+                // Keeping all root tabs composed avoids mid-slide layout stalls on multi-page jumps
                 HorizontalPager(
                     state = rootPagerState,
+                    beyondViewportPageCount = 3,
                     modifier = Modifier.fillMaxSize(),
                     userScrollEnabled = true
                 ) { page ->
                 when (page) {
                     0 -> {
-                        SettingsScreen(
-                            onBaseSettingsClick = { navigateToSettingsDetail(Destination.BasicSettings.route, it) },
-                            onAdvancedSettingsClick = { navigateToSettingsDetail(Destination.AdvancedSettings.route, it) },
-                            onRoutingSettingsClick = { navigateToSettingsDetail(Destination.RoutingSettings.route, it) },
-                            onPingSettingsClick = { navigateToSettingsDetail(Destination.PingSettings.route, it) },
-                            onSubscriptionsSettingsClick = { navigateToSettingsDetail(Destination.SubscriptionsSettings.route, it) },
-                            onVpnSubscriptionClick = { navigateToSettingsDetail(Destination.VpnSubscription.route, it) },
-                            onThemeSettingsClick = { navigateToSettingsDetail(Destination.ThemeSettings.route, it) },
-                            onLanguageSettingsClick = { navigateToSettingsDetail(Destination.LanguageSettings.route, it) },
-                            isGradientEnabled = settingsViewModel.composeIsGradientEnabled,
-                            isAnimationEnabled = settingsViewModel.composeIsAnimationEnabled && rootPagerState.currentPage == 0,
-                            gradientSpeed = settingsViewModel.composeGradientSpeed,
-                            hazeState = appHazeState,
-                            scrollState = sharedSettingsScrollState
-                        )
-                    }
-                    1 -> {
                         val connectionState by vpnViewModel.connectionState.collectAsState()
                         val profiles by profilesViewModel.displayItems.collectAsState()
                         val chainedProfileIds by vpnViewModel.chainedProfileIds.collectAsState()
@@ -115,7 +115,8 @@ internal fun NavGraphBuilder.flareHomeGraph(
                             pingStyle = settingsViewModel.composePingStyle,
                             isGradientEnabled = settingsViewModel.composeIsGradientEnabled,
                             backgroundType = settingsViewModel.composeBackgroundType,
-                            isAnimationEnabled = settingsViewModel.composeIsAnimationEnabled && rootPagerState.currentPage == 1,
+                            isAnimationEnabled = settingsViewModel.composeIsAnimationEnabled,
+                            isBackEnabled = currentRoute() == Destination.Home.route && rootPagerState.settledPage == 0,
                             animationSpeed = settingsViewModel.composeGradientSpeed,
                             isCustomColorEnabled = settingsViewModel.composeIsCustomColorEnabled,
                             isChangeLaunchButtonColorEnabled = settingsViewModel.composeIsChangeLaunchButtonColorEnabled,
@@ -156,19 +157,7 @@ internal fun NavGraphBuilder.flareHomeGraph(
                             hazeState = appHazeState
                         )
                     }
-                    2 -> {
-                        val context = LocalContext.current
-                        val settings = remember { SettingsManager(context) }
-                        val authManager = remember { AuthManager(context, settings) }
-                        val application = context.applicationContext as android.app.Application
-                        val subscriptionViewModel = androidx.lifecycle.viewmodel.compose.viewModel<SubscriptionViewModel>(
-                            factory = object : androidx.lifecycle.ViewModelProvider.Factory {
-                                override fun <T : androidx.lifecycle.ViewModel> create(modelClass: Class<T>): T {
-                                    @Suppress("UNCHECKED_CAST")
-                                    return SubscriptionViewModel(application, authManager, settings) as T
-                                }
-                            }
-                        )
+                    1 -> {
                         ServersScreen(
                             currentStep = wizardViewModel.composeWizardStep,
                             selectedServerType = wizardViewModel.composeSelectedServerType,
@@ -244,9 +233,9 @@ internal fun NavGraphBuilder.flareHomeGraph(
                             onGoHomeClick = { 
                                 wizardViewModel.reset()
                                 coroutineScope.launch { 
-                                    rootPagerState.animateScrollToPage(
-                                        page = 1,
-                                        animationSpec = tween(durationMillis = ROOT_TAB_ENTER_DURATION)
+                                    rootPagerState.smoothScrollToPage(
+                                        targetPage = 0,
+                                        durationMillis = rootTabScrollDuration(1, 0)
                                     )
                                 }
                             },
@@ -269,7 +258,41 @@ internal fun NavGraphBuilder.flareHomeGraph(
                             },
                             onNextClick = { wizardViewModel.nextStep() },
                             isSshConfigValid = wizardViewModel.isSshConfigValid,
+                            isBackEnabled = currentRoute() == Destination.Home.route && rootPagerState.settledPage == 1,
                             hazeState = appHazeState
+                        )
+                    }
+                    2 -> {
+                        SettingsScreen(
+                            onBaseSettingsClick = { navigateToSettingsDetail(Destination.BasicSettings.route, it) },
+                            onAdvancedSettingsClick = { navigateToSettingsDetail(Destination.AdvancedSettings.route, it) },
+                            onRoutingSettingsClick = { navigateToSettingsDetail(Destination.RoutingSettings.route, it) },
+                            onPingSettingsClick = { navigateToSettingsDetail(Destination.PingSettings.route, it) },
+                            onSubscriptionsSettingsClick = { navigateToSettingsDetail(Destination.SubscriptionsSettings.route, it) },
+                            onThemeSettingsClick = { navigateToSettingsDetail(Destination.ThemeSettings.route, it) },
+                            onLanguageSettingsClick = { navigateToSettingsDetail(Destination.LanguageSettings.route, it) },
+                            isGradientEnabled = settingsViewModel.composeIsGradientEnabled,
+                            isAnimationEnabled = settingsViewModel.composeIsAnimationEnabled,
+                            gradientSpeed = settingsViewModel.composeGradientSpeed,
+                            hazeState = appHazeState,
+                            scrollState = sharedSettingsScrollState
+                        )
+                    }
+                    3 -> {
+                        flare.client.app.ui.subscription.SubscriptionScreen(
+                            authManager = authManager,
+                            hazeState = appHazeState,
+                            viewModel = subscriptionViewModel,
+                            onImportSubscription = { link ->
+                                profilesViewModel.importFromClipboard(link)
+                                coroutineScope.launch {
+                                    rootPagerState.smoothScrollToPage(
+                                        targetPage = 0,
+                                        durationMillis = rootTabScrollDuration(3, 0)
+                                    )
+                                }
+                            },
+                            onBackClick = null
                         )
                     }
                 }

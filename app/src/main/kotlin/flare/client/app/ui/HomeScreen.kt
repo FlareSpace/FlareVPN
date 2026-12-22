@@ -89,7 +89,8 @@ fun HomeScreen(
     onImportFileClick: () -> Unit,
     onBack: () -> Unit,
     onScroll: (Int) -> Unit,
-    hazeState: HazeState
+    hazeState: HazeState,
+    isBackEnabled: Boolean = true
 ) {
 
     val isConnected = connectionState == flare.client.app.ui.viewmodel.VpnViewModel.ConnectionState.CONNECTED
@@ -139,7 +140,7 @@ fun HomeScreen(
         if (isGestureNav) 96.dp else 105.dp
     }
 
-    PredictiveBackWrapper(onBack = onBack, enabled = isAnySubscriptionExpanded) {
+    PredictiveBackWrapper(onBack = onBack, enabled = isBackEnabled && isAnySubscriptionExpanded) {
     Box(
         modifier = Modifier
             .fillMaxSize()

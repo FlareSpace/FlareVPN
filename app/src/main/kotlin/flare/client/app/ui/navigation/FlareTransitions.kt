@@ -3,7 +3,9 @@ package flare.client.app.ui.navigation
 import android.view.animation.DecelerateInterpolator
 import androidx.compose.animation.EnterTransition
 import androidx.compose.animation.ExitTransition
+import androidx.compose.animation.core.animate
 import androidx.compose.animation.core.tween
+import androidx.compose.foundation.pager.PagerState
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.scaleOut
@@ -15,6 +17,48 @@ import androidx.navigation.NavBackStackEntry
 
 internal const val ROOT_TAB_EXIT_DURATION = 400
 internal const val ROOT_TAB_ENTER_DURATION = 400
+private const val ROOT_TAB_SCROLL_BASE_DURATION = 280
+private const val ROOT_TAB_SCROLL_EXTRA_PAGE_DURATION = 50
+
+internal fun rootTabScrollDuration(fromPage: Int, toPage: Int): Int {
+    val pageDistance = kotlin.math.abs(toPage - fromPage).coerceAtLeast(1)
+    return ROOT_TAB_SCROLL_BASE_DURATION + (pageDistance - 1) * ROOT_TAB_SCROLL_EXTRA_PAGE_DURATION
+}
+
+// Scrolling via scrollBy bypasses PagerState's snapToItem jump when distance >= 3
+internal suspend fun PagerState.smoothScrollToPage(
+    targetPage: Int,
+    durationMillis: Int = rootTabScrollDuration(currentPage, targetPage)
+) {
+    val clampedTarget = targetPage.coerceIn(0, (pageCount - 1).coerceAtLeast(0))
+    val pageSpan = layoutInfo.pageSize + layoutInfo.pageSpacing
+    if (pageSpan <= 0) {
+        scrollToPage(clampedTarget)
+        return
+    }
+    val totalDistance = (clampedTarget - (currentPage + currentPageOffsetFraction)) * pageSpan
+    if (kotlin.math.abs(totalDistance) < 0.5f) {
+        scrollToPage(clampedTarget)
+        return
+    }
+    scroll {
+        var consumed = 0f
+        animate(
+            initialValue = 0f,
+            targetValue = totalDistance,
+            animationSpec = tween(durationMillis = durationMillis)
+        ) { currentValue, _ ->
+            consumed += scrollBy(currentValue - consumed)
+        }
+        val residual = totalDistance - consumed
+        if (kotlin.math.abs(residual) > 0.001f) {
+            scrollBy(residual)
+        }
+    }
+    if (currentPage != clampedTarget || kotlin.math.abs(currentPageOffsetFraction) > 0.001f) {
+        scrollToPage(clampedTarget)
+    }
+}
 internal const val SETTINGS_EXIT_DURATION = 400
 internal const val SETTINGS_ENTER_DURATION = 400
 internal const val ROOT_TAB_BLUR = 0f
@@ -22,9 +66,9 @@ internal const val SETTINGS_BLUR = 25f
 internal const val MORPH_DURATION = 450
 
 internal fun rootTabIndexForRoute(route: String?): Int? = when {
-    route == Destination.Settings.route || route?.startsWith("settings/") == true -> 0
-    route == Destination.Home.route -> 1
-    route == Destination.Servers.route -> 2
+    route == Destination.Home.route -> 0
+    route == Destination.Servers.route -> 1
+    route == Destination.Settings.route || route?.startsWith("settings/") == true -> 2
     else -> null
 }
 
@@ -34,7 +78,6 @@ internal fun isSettingsDetailRoute(route: String?): Boolean = when (route) {
     Destination.RoutingSettings.route,
     Destination.BasicSettings.route,
     Destination.SubscriptionsSettings.route,
-    Destination.VpnSubscription.route,
     Destination.ThemeSettings.route,
     Destination.LanguageSettings.route,
     Destination.Journal.route -> true

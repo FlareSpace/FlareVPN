@@ -141,12 +141,13 @@ fun ServersScreen(
     onBack: () -> Unit,
     onNextClick: () -> Unit,
     isSshConfigValid: Boolean,
-    hazeState: HazeState
+    hazeState: HazeState,
+    isBackEnabled: Boolean = true
 ) {
     var showTopUpDialog by remember { mutableStateOf(false) }
     var showTopUpMenu by remember { mutableStateOf(false) }
     val context = LocalContext.current
-    BackHandler(enabled = currentStep != WizardStep.CARDS || selectedServerType != null || selectedTariff != null) {
+    BackHandler(enabled = isBackEnabled && (currentStep != WizardStep.CARDS || selectedServerType != null || selectedTariff != null)) {
         onBack()
     }
     val scrollState = rememberScrollState()

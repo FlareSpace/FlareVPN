@@ -73,7 +73,7 @@ internal fun NavGraphBuilder.flareSettingsGraph(
 ) {
     val navigateHome = {
         navController.popBackStack(Destination.Home.route, inclusive = false)
-        coroutineScope.launch { rootPagerState.scrollToPage(1) }
+        coroutineScope.launch { rootPagerState.scrollToPage(0) }
     }
 
     composable(Destination.BasicSettings.route) {
@@ -497,44 +497,6 @@ internal fun NavGraphBuilder.flareSettingsGraph(
                 onBack = { navController.popBackStack() },
                 accentColor = Color(accentColor()),
                 hazeState = localHazeState
-            )
-        }
-    }
-
-    composable(Destination.VpnSubscription.route) {
-        val context = androidx.compose.ui.platform.LocalContext.current
-        val authManager = androidx.compose.runtime.remember { flare.client.app.data.auth.AuthManager(context, settings) }
-        val application = context.applicationContext as android.app.Application
-        val viewModel = androidx.lifecycle.viewmodel.compose.viewModel<flare.client.app.ui.subscription.SubscriptionViewModel>(
-            factory = object : androidx.lifecycle.ViewModelProvider.Factory {
-                override fun <T : androidx.lifecycle.ViewModel> create(modelClass: Class<T>): T {
-                    @Suppress("UNCHECKED_CAST")
-                    return flare.client.app.ui.subscription.SubscriptionViewModel(application, authManager, settings) as T
-                }
-            }
-        )
-        
-        SettingsDetailContainer(
-            route = Destination.VpnSubscription.route,
-            currentRoute = currentRoute(),
-            morphRequest = pendingSettingsMorph(),
-            onMorphFinished = onMorphFinished,
-            settingsViewModel = settingsViewModel,
-            onBack = { navController.popBackStack() },
-            backgroundContentRight = { SettingsBackgroundContent(settingsViewModel, sharedSettingsScrollState, appHazeState) },
-            onDismissLeft = { navigateHome() },
-            backgroundContentLeft = { HomeBackgroundContent(vpnViewModel, profilesViewModel, settingsViewModel, homeListState, isClipboardLoading, isAnySubscriptionExpanded, accentColor, appHazeState) },
-            appHazeState = appHazeState
-        ) { localHazeState ->
-            flare.client.app.ui.subscription.SubscriptionScreen(
-                authManager = authManager,
-                hazeState = localHazeState,
-                viewModel = viewModel,
-                onImportSubscription = { link ->
-                    profilesViewModel.importFromClipboard(link)
-                    navController.popBackStack()
-                },
-                onBackClick = { navController.popBackStack() }
             )
         }
     }

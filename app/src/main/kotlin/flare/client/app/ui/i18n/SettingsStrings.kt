@@ -243,7 +243,6 @@ interface SettingsStrings {
     val sub_rename_dialog_title: String
     val sub_btn_save: String
     val settings_notif_disabled_warning: String
-    val sub_welcome: String
     val sub_keys_header: String
     val sub_active_count: String
     val sub_expired_count: String
@@ -278,6 +277,22 @@ interface SettingsStrings {
     val sub_payment_completed: String
     val sub_payment_error: String
     val sub_btn_retry: String
+    val sub_key_new_btn: String
+    val sub_key_import: String
+    val sub_key_expires_short: String
+    val sub_key_expired_short: String
+    val sub_expired_group: String
+    val sub_reissue_dialog_title: String
+    val sub_reissue_dialog_desc: String
+    val sub_delete_dialog_title: String
+    val sub_delete_dialog_desc: String
+    val sub_empty_keys_title: String
+    val sub_empty_keys_desc: String
+    val sub_create_key_btn: String
+    val sub_logout_account_btn: String
+    val sub_key_imported: String
+    val sub_key_rename_action: String
+    val sub_days_short: String
 
     val auth_login_title: String
     val auth_choice_desc: String
@@ -496,7 +511,7 @@ object RuSettingsStrings : SettingsStrings {
     override val sub_bind_telegram_btn : String = "Привязать Telegram"
     override val sub_bind_err_already_linked : String = "Этот Telegram уже привязан к другому аккаунту"
     override val sub_devices_limit : String = "Устройства: %d / %d"
-    override val sub_manage_title : String = "Управление"
+    override val sub_manage_title : String = "Панель"
     override val sub_device_added : String = "Добавлено: %s"
     override val sub_err_fetch : String = "Не удалось получить данные."
     override val sub_err_unknown : String = "Неизвестная ошибка"
@@ -539,7 +554,6 @@ object RuSettingsStrings : SettingsStrings {
     override val sub_rename_dialog_title: String = "Название ключа"
     override val sub_btn_save: String = "Сохранить"
     override val settings_notif_disabled_warning: String = "Уведомления отключены. Туннель может работать нестабильно."
-    override val sub_welcome: String = "Добро пожаловать!"
     override val sub_keys_header: String = "КЛЮЧИ"
     override val sub_active_count: String = "Активных: %d"
     override val sub_expired_count: String = "Истекших: %d"
@@ -574,6 +588,22 @@ object RuSettingsStrings : SettingsStrings {
     override val sub_payment_completed: String = "Оплата успешно завершена!"
     override val sub_payment_error: String = "Ошибка: %s"
     override val sub_btn_retry: String = "Повторить"
+    override val sub_key_new_btn: String = "Новый"
+    override val sub_key_import: String = "Импорт в Flare"
+    override val sub_key_expires_short: String = "До %s"
+    override val sub_key_expired_short: String = "Истёк %s"
+    override val sub_expired_group: String = "Истёкшие (%d)"
+    override val sub_reissue_dialog_title: String = "Перевыпустить ключ?"
+    override val sub_reissue_dialog_desc: String = "Старая ссылка для «%s» перестанет работать. Все подключённые устройства нужно будет обновить."
+    override val sub_delete_dialog_title: String = "Удалить ключ?"
+    override val sub_delete_dialog_desc: String = "Ключ «%s» будет удалён без возможности восстановления."
+    override val sub_empty_keys_title: String = "Пока нет ключей"
+    override val sub_empty_keys_desc: String = "Создайте ключ за 100 Sparks — он сразу появится здесь и его можно импортировать в приложение."
+    override val sub_create_key_btn: String = "Создать ключ"
+    override val sub_logout_account_btn: String = "Выйти из аккаунта"
+    override val sub_key_imported: String = "Импортировано в Flare"
+    override val sub_key_rename_action: String = "Переименовать"
+    override val sub_days_short: String = "%d д."
 
     override val auth_login_title: String = "Вход в аккаунт"
     override val auth_choice_desc: String = "Войдите через Telegram или создайте анонимный аккаунт."
@@ -835,7 +865,6 @@ object EnSettingsStrings : SettingsStrings {
     override val sub_rename_dialog_title: String = "Key Name"
     override val sub_btn_save: String = "Save"
     override val settings_notif_disabled_warning: String = "Notifications are disabled. The tunnel may work unstably."
-    override val sub_welcome: String = "Welcome!"
     override val sub_keys_header: String = "KEYS"
     override val sub_active_count: String = "Active: %d"
     override val sub_expired_count: String = "Expired: %d"
@@ -870,6 +899,22 @@ object EnSettingsStrings : SettingsStrings {
     override val sub_payment_completed: String = "Payment successfully completed!"
     override val sub_payment_error: String = "Error: %s"
     override val sub_btn_retry: String = "Retry"
+    override val sub_key_new_btn: String = "New"
+    override val sub_key_import: String = "Import to Flare"
+    override val sub_key_expires_short: String = "Until %s"
+    override val sub_key_expired_short: String = "Expired %s"
+    override val sub_expired_group: String = "Expired (%d)"
+    override val sub_reissue_dialog_title: String = "Reissue key?"
+    override val sub_reissue_dialog_desc: String = "The old link for \"%s\" will stop working. All connected devices will need to be updated."
+    override val sub_delete_dialog_title: String = "Delete key?"
+    override val sub_delete_dialog_desc: String = "Key \"%s\" will be permanently deleted."
+    override val sub_empty_keys_title: String = "No keys yet"
+    override val sub_empty_keys_desc: String = "Create a key for 100 Sparks — it will appear here right away and can be imported into the app."
+    override val sub_create_key_btn: String = "Create key"
+    override val sub_logout_account_btn: String = "Log out of account"
+    override val sub_key_imported: String = "Imported to Flare"
+    override val sub_key_rename_action: String = "Rename"
+    override val sub_days_short: String = "%d d."
 
     override val auth_login_title: String = "Log in to account"
     override val auth_choice_desc: String = "Log in via Telegram or create an anonymous account."

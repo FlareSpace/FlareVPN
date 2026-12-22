@@ -1,18 +1,14 @@
 package flare.client.app.ui.components
 
-import android.view.animation.AnticipateOvershootInterpolator
 import android.view.animation.OvershootInterpolator
 import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.AnimationVector1D
 import androidx.compose.animation.core.Easing
 import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
-import androidx.compose.animation.core.EaseInQuad
-import androidx.compose.animation.core.EaseOutQuad
-import androidx.compose.animation.core.EaseOutCubic
-import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.foundation.background
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.clickable
@@ -47,9 +43,14 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.draw.drawWithCache
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.geometry.CornerRadius
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.BlendMode
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.ColorFilter
 import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.nativeCanvas
@@ -58,6 +59,7 @@ import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.drawscope.drawIntoCanvas
 import androidx.compose.ui.graphics.drawscope.withTransform
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.input.pointer.util.VelocityTracker
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
@@ -68,8 +70,13 @@ import dev.chrisbanes.haze.HazeInput
 import dev.chrisbanes.haze.blur.HazeBlurStyle
 import dev.chrisbanes.haze.blur.hazeBlur
 import flare.client.app.R
+import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.launch
+import kotlin.math.PI
 import kotlin.math.abs
+import kotlin.math.floor
+import kotlin.math.sin
+import kotlin.math.sqrt
 import android.os.Build
 import flare.client.app.ui.theme.FlareTheme
 
@@ -140,9 +147,63 @@ fun Modifier.bottomNavSoftShadow(
 
 internal val NavPanelHeight = 56.dp
 internal val NavPanelGap = 2.dp
-private val NavPanelCorner = 28.dp
+internal val NavPanelCorner = 28.dp
+internal const val NAV_TAB_COUNT = 4
+// Sub-pixel threshold for normalized 0..1 edge fractions (default 0.01f snaps ~8-10px at end)
+internal const val PILL_VISIBILITY_THRESHOLD = 0.0005f
 
-private fun Modifier.navPanelRim(isDark: Boolean, shape: Shape): Modifier = drawWithCache {
+internal fun resolveLiquidPillTargetTab(
+    dragStartEdgeFrac: Float,
+    finalDeltaFrac: Float,
+    velocityPxPerSec: Float,
+    containerSizePx: Float,
+    densityPx: Float,
+    tabCount: Int = NAV_TAB_COUNT
+): Int {
+    val tabSize = 1f / tabCount
+    val startTab = ((dragStartEdgeFrac + tabSize / 2f) * tabCount).toInt().coerceIn(0, tabCount - 1)
+    val fingerCenterFrac = (dragStartEdgeFrac + finalDeltaFrac + tabSize / 2f).coerceIn(0f, 1f)
+    val velocityFracPerSec = velocityPxPerSec / containerSizePx
+    val momentumOffset = (velocityFracPerSec * 0.03f).coerceIn(-0.12f, 0.12f)
+    val projectedCenterFrac = (fingerCenterFrac + momentumOffset).coerceIn(0f, 1f)
+    val projectedTab = (projectedCenterFrac * tabCount).toInt().coerceIn(0, tabCount - 1)
+    val flingThresholdPx = 220f * densityPx
+    // Advancing one tab on a quick flick so short swipes switch without holding the pill
+    if (projectedTab == startTab && abs(velocityPxPerSec) >= flingThresholdPx) {
+        val direction = if (velocityPxPerSec > 0f) 1 else -1
+        return (startTab + direction).coerceIn(0, tabCount - 1)
+    }
+    return projectedTab
+}
+
+private fun animateLiquidPillEdges(
+    scope: CoroutineScope,
+    startFrac: Animatable<Float, AnimationVector1D>,
+    endFrac: Animatable<Float, AnimationVector1D>,
+    targetIndex: Int
+) {
+    val tabSize = 1f / NAV_TAB_COUNT
+    val newStart = targetIndex * tabSize
+    val newEnd = (targetIndex + 1) * tabSize
+    val movingForward = (newStart + newEnd) >= (startFrac.value + endFrac.value)
+    // High-damping staggered springs create smooth liquid stretch without end bounce
+    val leadSpec = spring<Float>(
+        dampingRatio = 0.92f,
+        stiffness = 500f,
+        visibilityThreshold = PILL_VISIBILITY_THRESHOLD
+    )
+    val trailSpec = spring<Float>(
+        dampingRatio = 0.88f,
+        stiffness = 260f,
+        visibilityThreshold = PILL_VISIBILITY_THRESHOLD
+    )
+    scope.launch {
+        launch { startFrac.animateTo(newStart, if (movingForward) trailSpec else leadSpec) }
+        launch { endFrac.animateTo(newEnd, if (movingForward) leadSpec else trailSpec) }
+    }
+}
+
+internal fun Modifier.navPanelRim(isDark: Boolean, shape: Shape): Modifier = drawWithCache {
     val strokeWidth = 0.75.dp.toPx()
     val innerSize = Size(
         width = (size.width - strokeWidth).coerceAtLeast(0f),
@@ -160,6 +221,94 @@ private fun Modifier.navPanelRim(isDark: Boolean, shape: Shape): Modifier = draw
     }
 }
 
+internal fun Modifier.navPanelSurface(
+    isDark: Boolean,
+    isBlurEnabled: Boolean,
+    hazeState: dev.chrisbanes.haze.HazeState?,
+    panelShape: Shape,
+    fallbackBgItem: Color,
+    fallbackBgNavBar: Color
+): Modifier = this
+    .navPanelRim(isDark, panelShape)
+    .flareGlass(
+        isDark = isDark,
+        radius = NavPanelCorner.value,
+        intensity = 1.6f,
+        index = 1.5f,
+        glassHeight = 0.5f,
+        thickness = 5f,
+        hasOutline = false,
+        rimIntensity = 0.2f
+    )
+    .then(
+        if (isBlurEnabled && hazeState != null) {
+            Modifier
+                .background(Color.Transparent)
+                .hazeBlur(
+                    input = HazeInput.Sources(hazeState),
+                    style = HazeBlurStyle { blurRadius(3.dp) }
+                )
+        } else {
+            Modifier.background(
+                color = if (hazeState != null) {
+                    fallbackBgItem.copy(alpha = 0.95f)
+                } else {
+                    fallbackBgNavBar
+                },
+                shape = panelShape
+            )
+        }
+    )
+
+@Composable
+internal fun NavPanelShrunkAction(
+    isShrunk: Boolean,
+    isShrunkToHome: Boolean,
+    selectedIndex: Int,
+    arrowAlpha: Float,
+    arrowScale: Float,
+    onArrowClick: () -> Unit,
+    onDoubleTapPill: () -> Unit,
+    modifier: Modifier = Modifier
+) {
+    Box(
+        modifier = modifier
+            .size(NavPanelHeight)
+            .graphicsLayer {
+                alpha = arrowAlpha
+                scaleX = arrowScale
+                scaleY = arrowScale
+            }
+            .pointerInput(isShrunk, isShrunkToHome) {
+                if (!isShrunk) return@pointerInput
+                detectTapGestures(
+                    onTap = {
+                        if (!isShrunkToHome) {
+                            onArrowClick()
+                        }
+                    },
+                    onDoubleTap = {
+                        if (isShrunkToHome) {
+                            onDoubleTapPill()
+                        }
+                    }
+                )
+            },
+        contentAlignment = Alignment.Center
+    ) {
+        Icon(
+            painter = painterResource(
+                id = if (isShrunkToHome || selectedIndex == 0) R.drawable.ic_nav_fox else R.drawable.ic_arrow_right
+            ),
+            contentDescription = null,
+            tint = FlareTheme.colors.navIconTint,
+            modifier = Modifier
+                .size(NavPanelHeight)
+                .padding(15.dp)
+        )
+    }
+}
+
 
 @Composable
 fun FlareBottomNav(
@@ -169,6 +318,7 @@ fun FlareBottomNav(
     isVisible: Boolean = true,
     isShrunk: Boolean = false,
     isShrunkToHome: Boolean = false,
+    swipePosition: Float? = null,
     onArrowClick: () -> Unit = {},
     onDoubleTapPill: () -> Unit = {},
     accentColorStart: Color = Color(0xFF50C8FF),
@@ -258,7 +408,7 @@ fun FlareBottomNav(
         val minWpx = 56f * dpValue
         
         
-        val fullWidthDp = maxWidth - 40.dp
+        val fullWidthDp = maxWidth - 28.dp
         val fullWpx = fullWidthDp.value * dpValue
         
         val currentWpx = minWpx + (fullWpx - minWpx) * containerWidthFraction
@@ -270,16 +420,6 @@ fun FlareBottomNav(
             else -> 1f
         }
 
-        val pillPressed = remember { mutableStateOf(false) }
-        val panelScale by animateFloatAsState(
-            targetValue = if (pillPressed.value) 1.04f else 1.0f,
-            animationSpec = tween(
-                durationMillis = 200,
-                easing = Easing { OvershootInterpolator(1.2f).getInterpolation(it) }
-            ),
-            label = "panelScale"
-        )
-
         Box(
             modifier = Modifier
                 .align(Alignment.BottomCenter)
@@ -287,8 +427,7 @@ fun FlareBottomNav(
                 .width(currentWidthDp)
                 .height(NavPanelHeight)
                 .graphicsLayer {
-                    scaleX = panelScale
-                    scaleY = panelScale * stretchScaleY
+                    scaleY = stretchScaleY
                 }
                 .bottomNavSoftShadow(isDarkTheme, cornersRadius = NavPanelCorner),
             contentAlignment = Alignment.Center
@@ -296,35 +435,13 @@ fun FlareBottomNav(
             Box(
                 modifier = Modifier
                     .matchParentSize()
-                    .navPanelRim(isDarkTheme, panelShape)
-                    .flareGlass(
+                    .navPanelSurface(
                         isDark = isDarkTheme,
-                        radius = NavPanelCorner.value,
-                        intensity = 1.6f,
-                        index = 1.5f,
-                        glassHeight = 0.5f,
-                        thickness = 5f,
-                        hasOutline = false,
-                        rimIntensity = 0.2f
-                    )
-                    .then(
-                        if (isBlurEnabled && haze != null) {
-                            Modifier
-                                .background(Color.Transparent)
-                                .hazeBlur(
-                                    input = HazeInput.Sources(haze),
-                                    style = HazeBlurStyle { blurRadius(3.dp) }
-                                )
-                        } else {
-                            Modifier.background(
-                                color = if (haze != null) {
-                                    FlareTheme.colors.bgItem.copy(alpha = 0.95f)
-                                } else {
-                                    FlareTheme.colors.bgNavBar
-                                },
-                                shape = panelShape
-                            )
-                        }
+                        isBlurEnabled = isBlurEnabled,
+                        hazeState = haze,
+                        panelShape = panelShape,
+                        fallbackBgItem = FlareTheme.colors.bgItem,
+                        fallbackBgNavBar = FlareTheme.colors.bgNavBar
                     )
             )
 
@@ -345,51 +462,25 @@ fun FlareBottomNav(
                     accentEnd = accentColorEnd,
                     isNightMode = isDarkTheme,
                     isShrunk = isShrunk,
-                    onPillPressed = { pillPressed.value = it }
+                    swipePosition = swipePosition
                 )
             }
         }
 
         
         if (isShrunk || arrowAlpha > 0.01f) {
-            Box(
+            NavPanelShrunkAction(
+                isShrunk = isShrunk,
+                isShrunkToHome = isShrunkToHome,
+                selectedIndex = selectedIndex,
+                arrowAlpha = arrowAlpha,
+                arrowScale = arrowScale,
+                onArrowClick = onArrowClick,
+                onDoubleTapPill = onDoubleTapPill,
                 modifier = Modifier
                     .align(Alignment.BottomCenter)
                     .padding(bottom = NavPanelGap)
-                    .size(NavPanelHeight)
-                    .graphicsLayer { 
-                        alpha = arrowAlpha
-                        scaleX = arrowScale
-                        scaleY = arrowScale 
-                    }
-                    .pointerInput(isShrunk, isShrunkToHome) {
-                        if (!isShrunk) return@pointerInput
-                        detectTapGestures(
-                            onTap = {
-                                if (!isShrunkToHome) {
-                                    onArrowClick()
-                                }
-                            },
-                            onDoubleTap = {
-                                if (isShrunkToHome) {
-                                    onDoubleTapPill()
-                                }
-                            }
-                        )
-                    },
-                contentAlignment = Alignment.Center
-            ) {
-                Icon(
-                    painter = painterResource(
-                        id = if (isShrunkToHome || selectedIndex == 1) R.drawable.ic_nav_fox else R.drawable.ic_arrow_right
-                    ),
-                    contentDescription = null,
-                    tint = FlareTheme.colors.navIconTint,
-                    modifier = Modifier
-                        .size(NavPanelHeight)
-                        .padding(15.dp)
-                )
-            }
+            )
         }
     }
 }
@@ -406,7 +497,7 @@ private fun LiquidPillCanvas(
     accentEnd: Color,
     isNightMode: Boolean,
     isShrunk: Boolean,
-    onPillPressed: (Boolean) -> Unit
+    swipePosition: Float?
 ) {
     val density = LocalDensity.current
     val dp = density.density
@@ -416,76 +507,57 @@ private fun LiquidPillCanvas(
 
     val pillHeight by remember(dp) {
         derivedStateOf {
-            if (containerHeightPx > 0f) containerHeightPx - 8f * dp
-            else 48f * dp
+            if (containerHeightPx > 0f) containerHeightPx - 7f * dp
+            else 49f * dp
         }
     }
 
-    val leftFrac  = remember { Animatable(selectedIndex / 3f) }
-    val rightFrac = remember { Animatable((selectedIndex + 1) / 3f) }
+    val leftFrac  = remember { Animatable(selectedIndex / NAV_TAB_COUNT.toFloat()) }
+    val rightFrac = remember { Animatable((selectedIndex + 1) / NAV_TAB_COUNT.toFloat()) }
     val scope = rememberCoroutineScope()
-
-    var isTapped by remember { mutableStateOf(false) }
-    
-    val oldPillL = remember { mutableStateOf(selectedIndex / 3f) }
-    val oldPillR = remember { mutableStateOf((selectedIndex + 1) / 3f) }
-    
-    val crossFadeProgress = remember { Animatable(1f) }
-    
-    val oldPillAlpha = remember { Animatable(0f) }
-    
     val pillSpringScale = remember { Animatable(1f) }
+
+    val latestSwipePosition = rememberUpdatedState(swipePosition)
+    var isDraggingPill by remember { mutableStateOf(false) }
+
+    LaunchedEffect(swipePosition) {
+        val pos = swipePosition ?: return@LaunchedEffect
+        if (isDraggingPill) return@LaunchedEffect
+        val tabSize = 1f / NAV_TAB_COUNT
+        val frac = pos - floor(pos)
+        val halfStretch = sin(PI.toFloat() * frac) * (0.12f * tabSize) * 0.5f
+        leftFrac.snapTo((pos * tabSize - halfStretch).coerceIn(0f, 1f))
+        rightFrac.snapTo(((pos + 1f) * tabSize + halfStretch).coerceIn(0f, 1f))
+    }
 
     var lastIndex by remember { mutableStateOf(-1) }
     LaunchedEffect(selectedIndex) {
-        val newL = selectedIndex / 3f
-        val newR = (selectedIndex + 1) / 3f
-        val animate = lastIndex >= 0 && lastIndex != selectedIndex
-        if (animate) {
-            if (isTapped) {
-                isTapped = false
-                oldPillL.value = leftFrac.value
-                oldPillR.value = rightFrac.value
-                leftFrac.snapTo(newL)
-                rightFrac.snapTo(newR)
-                
-                launch {
-                    crossFadeProgress.snapTo(0f)
-                    crossFadeProgress.animateTo(1f, tween(150, easing = EaseOutQuad))
-                }
-                
-                launch {
-                    oldPillAlpha.snapTo(1f)
-                    oldPillAlpha.animateTo(0f, tween(350, easing = EaseOutCubic))
-                }
-                launch { pillSpringScale.snapTo(1f) }
-            } else {
-                
-                launch { crossFadeProgress.snapTo(1f) }
-                launch { oldPillAlpha.snapTo(0f) }
-                val spec = tween<Float>(
-                    durationMillis = (340 * 1.2f).toInt(),
-                    easing = Easing { AnticipateOvershootInterpolator(0.6f, 1.2f).getInterpolation(it) }
-                )
-                launch { leftFrac.animateTo(newL, spec) }
-                launch { rightFrac.animateTo(newR, spec) }
-            }
+        if (latestSwipePosition.value != null) {
+            lastIndex = selectedIndex
+            return@LaunchedEffect
+        }
+        // Returning early prevents snapping an in-flight drag-release spring
+        if (lastIndex == selectedIndex) {
+            return@LaunchedEffect
+        }
+        val newL = selectedIndex / NAV_TAB_COUNT.toFloat()
+        val newR = (selectedIndex + 1) / NAV_TAB_COUNT.toFloat()
+        if (lastIndex >= 0) {
+            animateLiquidPillEdges(this, leftFrac, rightFrac, selectedIndex)
         } else {
-            crossFadeProgress.snapTo(1f)
-            oldPillAlpha.snapTo(0f)
             leftFrac.snapTo(newL)
             rightFrac.snapTo(newR)
         }
         lastIndex = selectedIndex
     }
 
-    val glowAlpha = remember { Animatable(0f) }
-    val expansion = remember { Animatable(0f) }
+    val pressProgress = remember { Animatable(0f) }
 
     val latestOnTabSelected  = rememberUpdatedState(onTabSelected)
     val latestOnDoubleTap    = rememberUpdatedState(onDoubleTapPill)
     val latestSelectedIndex  = rememberUpdatedState(selectedIndex)
     val latestIsShrunk       = rememberUpdatedState(isShrunk)
+    val velocityTracker      = remember { VelocityTracker() }
 
     Box(
         modifier = Modifier
@@ -503,240 +575,171 @@ private fun LiquidPillCanvas(
                     if (cw <= 0f) return@awaitEachGesture
 
                     val startX = down.position.x
+                    val tabSize = 1f / NAV_TAB_COUNT
+                    val touchedTab = (startX / cw * NAV_TAB_COUNT).toInt().coerceIn(0, NAV_TAB_COUNT - 1)
 
-                    val touchedTab = when {
-                        startX < cw / 3f       -> 0
-                        startX < 2f * cw / 3f  -> 1
-                        else                   -> 2
-                    }
-
-                    val pad      = 4f * dp
-                    val curLeft  = leftFrac.value  * cw + pad
-                    val curRight = rightFrac.value * cw - pad
+                    val curLeft  = leftFrac.value  * cw
+                    val curRight = rightFrac.value * cw
                     val onPill   = startX >= curLeft && startX <= curRight
 
                     val dragStartLeftFrac  = leftFrac.value
-                    val dragStartRightFrac = rightFrac.value
-                    val dragThreshold      = 10f * dp
+                    val dragThreshold      = 6f * dp
                     var dragIntercepted    = false
+                    var lastDelta          = 0f
+                    velocityTracker.resetTracking()
+                    velocityTracker.addPosition(down.uptimeMillis, down.position)
 
                     if (onPill) {
-                        onPillPressed(true)
+                        scope.launch {
+                            pressProgress.animateTo(
+                                targetValue = 1f,
+                                animationSpec = spring(dampingRatio = 0.72f, stiffness = 480f)
+                            )
+                        }
                     }
+
+                    val dragLeadSpec = spring<Float>(
+                        dampingRatio = 0.92f,
+                        stiffness = 1400f,
+                        visibilityThreshold = PILL_VISIBILITY_THRESHOLD
+                    )
+                    val dragTrailSpec = spring<Float>(
+                        dampingRatio = 0.88f,
+                        stiffness = 480f,
+                        visibilityThreshold = PILL_VISIBILITY_THRESHOLD
+                    )
 
                     do {
                         val event  = awaitPointerEvent()
                         val change = event.changes.firstOrNull { it.id == down.id } ?: break
-                        if (!change.pressed) break
-
+                        velocityTracker.addPosition(change.uptimeMillis, change.position)
                         val delta = change.position.x - startX
+                        lastDelta = delta
+                        if (!change.pressed) break
 
                         if (!dragIntercepted && abs(delta) > dragThreshold && onPill) {
                             dragIntercepted = true
+                            isDraggingPill = true
                         }
 
                         if (dragIntercepted) {
-                            val stretchFrac = ((abs(delta) * 0.08f).coerceAtMost(18f * dp)) / cw
-                            val deltaFrac   = delta / cw
-                            val minWidth = 0.08f
+                            val deltaFrac = delta / cw
+                            val maxLeft = 1f - tabSize
+                            val rawLeft = dragStartLeftFrac + deltaFrac
+                            // Rubber-banding past the capsule ends so the pill compresses smoothly against the wall
+                            val targetLeft = when {
+                                rawLeft < 0f -> rawLeft * 0.18f
+                                rawLeft > maxLeft -> maxLeft + (rawLeft - maxLeft) * 0.18f
+                                else -> rawLeft
+                            }
+                            val targetRight = targetLeft + tabSize
+                            val movingForward = (targetLeft + targetRight) >= (leftFrac.value + rightFrac.value)
+                            // Spring-driven edge tracking creates continuous liquid lag while dragging
                             scope.launch {
-                                if (delta > 0) {
-                                    val targetRight = (dragStartRightFrac + deltaFrac + stretchFrac).coerceIn(0f, 1f)
-                                    val targetLeft = (dragStartLeftFrac + deltaFrac).coerceIn(0f, (targetRight - minWidth).coerceAtLeast(0f))
-                                    leftFrac.snapTo(targetLeft)
-                                    rightFrac.snapTo(targetRight)
-                                } else {
-                                    val targetLeft = (dragStartLeftFrac + deltaFrac - stretchFrac).coerceIn(0f, 1f)
-                                    val targetRight = (dragStartRightFrac + deltaFrac).coerceIn((targetLeft + minWidth).coerceAtMost(1f), 1f)
-                                    leftFrac.snapTo(targetLeft)
-                                    rightFrac.snapTo(targetRight)
-                                }
+                                leftFrac.animateTo(targetLeft, if (movingForward) dragTrailSpec else dragLeadSpec)
+                            }
+                            scope.launch {
+                                rightFrac.animateTo(targetRight, if (movingForward) dragLeadSpec else dragTrailSpec)
                             }
                             change.consume()
                         }
                     } while (true)
 
+                    val releaseVelocityX = velocityTracker.calculateVelocity().x
+                    if (!dragIntercepted && onPill && abs(lastDelta) > dragThreshold && abs(releaseVelocityX) >= 220f * dp) {
+                        dragIntercepted = true
+                    }
+
+                    scope.launch {
+                        pressProgress.animateTo(
+                            targetValue = 0f,
+                            animationSpec = spring(dampingRatio = 0.78f, stiffness = 380f)
+                        )
+                    }
+
                     if (dragIntercepted) {
-                        val centerFrac = (leftFrac.value + rightFrac.value) / 2f
-                        val newTab = when {
-                            centerFrac < 1f / 3f -> 0
-                            centerFrac < 2f / 3f -> 1
-                            else                 -> 2
-                        }
-                        onPillPressed(false)
-                        scope.launch {
-                            val spec = spring<Float>(
-                                dampingRatio = 0.6f,
-                                stiffness = Spring.StiffnessMediumLow
-                            )
-                            launch { leftFrac.animateTo(newTab / 3f, spec) }
-                            launch { rightFrac.animateTo((newTab + 1) / 3f, spec) }
-                            
-                            launch {
-                                pillSpringScale.snapTo(0.88f)
-                                pillSpringScale.animateTo(
-                                    targetValue = 1f,
-                                    animationSpec = spring(
-                                        dampingRatio = 0.55f,
-                                        stiffness = Spring.StiffnessMediumLow
-                                    )
-                                )
-                            }
-                        }
+                        val newTab = resolveLiquidPillTargetTab(
+                            dragStartEdgeFrac = dragStartLeftFrac,
+                            finalDeltaFrac = lastDelta / cw,
+                            velocityPxPerSec = releaseVelocityX,
+                            containerSizePx = cw,
+                            densityPx = dp,
+                            tabCount = NAV_TAB_COUNT
+                        )
+                        isDraggingPill = false
+                        animateLiquidPillEdges(scope, leftFrac, rightFrac, newTab)
+                        lastIndex = newTab
                         latestOnTabSelected.value(newTab)
                     } else {
-                        onPillPressed(false)
+                        isDraggingPill = false
                         val now = System.currentTimeMillis()
-                        if (touchedTab == 1 && latestSelectedIndex.value == 1 && now - lastTapMs < 350L) {
+                        if (touchedTab == 0 && latestSelectedIndex.value == 0 && now - lastTapMs < 350L) {
                             lastTapMs = 0L
                             latestOnDoubleTap.value()
                         } else {
                             lastTapMs = now
-                            if (touchedTab != latestSelectedIndex.value) {
-                                isTapped = true
-                            }
                             latestOnTabSelected.value(touchedTab)
                         }
                     }
                 }
             }
     ) {
+        val pillColors = remember(accentStart, accentEnd, isNightMode) {
+            // Stronger fill alpha in light mode compensates for losing SCREEN blending
+            val fillAlpha = (if (isNightMode) 38f else 56f) / 255f
+            listOf(
+                accentStart.copy(alpha = fillAlpha),
+                accentEnd.copy(alpha = fillAlpha)
+            )
+        }
+        val pillBlendMode = if (isNightMode) BlendMode.Screen else BlendMode.SrcOver
+
         Canvas(modifier = Modifier.fillMaxSize()) {
             if (size.width <= 0f || pillHeight <= 0f) return@Canvas
 
             val cy = size.height / 2f
             val cw = size.width
-            val pad = 4f * dp
+            val pad = 3.5f * dp
+            val press = pressProgress.value.coerceIn(0f, 1f)
+            val pressScale = 1f - 0.06f * press
 
-            fun drawPillAt(lFrac: Float, rFrac: Float, scaleVal: Float, alphaMult: Float) {
-                if (alphaMult <= 0.01f) return
-                val halfH = (pillHeight / 2f + expansion.value * dp) * scaleVal
-                val radius = halfH
-                val curLeft = lFrac * cw + pad
-                val curRight = rFrac * cw - pad
-                val centerX = (curLeft + curRight) / 2f
-                val rawWidth = curRight - curLeft
-                val halfW = rawWidth * 0.47f * scaleVal
-                val rect = Rect(centerX - halfW, cy - halfH, centerX + halfW, cy + halfH)
+            val lFrac = leftFrac.value
+            val rFrac = rightFrac.value
+            // Clamping to bar bounds so edge drag squishes gently against the capsule wall
+            val curLeft = (lFrac * cw + pad).coerceAtLeast(pad)
+            val curRight = (rFrac * cw - pad).coerceAtMost(cw - pad)
+            val centerX = (curLeft + curRight) / 2f
+            val rawWidth = (curRight - curLeft).coerceAtLeast(1f)
+            val restRawWidth = (cw / NAV_TAB_COUNT - pad * 2f).coerceAtLeast(1f)
+            val totalScale = pillSpringScale.value * pressScale
+            val halfW = (rawWidth / 2f).coerceAtLeast(pillHeight * 0.35f) * totalScale
+            val stretchRatio = (rawWidth / restRawWidth).coerceIn(0.6f, 2.0f)
+            val liquidHeightScale = (1f + (1f / sqrt(stretchRatio) - 1f) * 0.28f).coerceIn(0.92f, 1.05f)
+            val halfH = (pillHeight / 2f) * totalScale * liquidHeightScale
+            val rectTop = cy - halfH
+            val rectBottom = cy + halfH
 
-                drawIntoCanvas { canvas ->
-                    val nc = canvas.nativeCanvas
-                    val glow = glowAlpha.value
-                    val effGlow = 0.05f + glow * 0.95f
-                    val ambMargin = 22f * dp
-
-                    val aEndR = (accentEnd.red * 255).toInt()
-                    val aEndG = (accentEnd.green * 255).toInt()
-                    val aEndB = (accentEnd.blue * 255).toInt()
-                    val aStR = (accentStart.red * 255).toInt()
-                    val aStG = (accentStart.green * 255).toInt()
-                    val aStB = (accentStart.blue * 255).toInt()
-
-                    val ambPaint = android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG).apply {
-                        shader = android.graphics.RadialGradient(
-                            rect.center.x, rect.center.y,
-                            ((rect.width + ambMargin * 2) * 0.6f).coerceAtLeast(1f),
-                            intArrayOf(
-                                android.graphics.Color.argb((50 * effGlow * alphaMult).toInt(), aEndR, aEndG, aEndB),
-                                android.graphics.Color.TRANSPARENT
-                            ),
-                            null, android.graphics.Shader.TileMode.CLAMP
-                        )
-                    }
-                    nc.drawRoundRect(
-                        rect.left - ambMargin, rect.top - ambMargin,
-                        rect.right + ambMargin, rect.bottom + ambMargin,
-                        radius + ambMargin, radius + ambMargin, ambPaint
-                    )
-
-                    if (glow > 0.01f) {
-                        val coreM = 10f * dp
-                        val corePaint = android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG).apply {
-                            shader = android.graphics.RadialGradient(
-                                rect.center.x, rect.center.y,
-                                ((rect.width + coreM * 2) * 0.5f).coerceAtLeast(1f),
-                                intArrayOf(
-                                    android.graphics.Color.argb((180 * glow * alphaMult).toInt(), aStR, aStG, aStB),
-                                    android.graphics.Color.argb(0, aEndR, aEndG, aEndB)
-                                ),
-                                null, android.graphics.Shader.TileMode.CLAMP
-                            )
-                        }
-                        nc.drawRoundRect(
-                            rect.left - coreM, rect.top - coreM,
-                            rect.right + coreM, rect.bottom + coreM,
-                            radius + coreM, radius + coreM, corePaint
-                        )
-                    }
-
-                    val pillPaint = android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG).apply {
-                        if (isNightMode) {
-                            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q)
-                                blendMode = android.graphics.BlendMode.SCREEN
-                            else
-                                xfermode = android.graphics.PorterDuffXfermode(android.graphics.PorterDuff.Mode.SCREEN)
-                        }
-                        shader = android.graphics.LinearGradient(
-                            0f, rect.top, 0f, rect.bottom,
-                            intArrayOf(
-                                android.graphics.Color.argb((45 * alphaMult).toInt(), aStR, aStG, aStB),
-                                android.graphics.Color.argb((45 * alphaMult).toInt(), aEndR, aEndG, aEndB)
-                            ),
-                            null, android.graphics.Shader.TileMode.CLAMP
-                        )
-                    }
-                    nc.drawRoundRect(rect.left, rect.top, rect.right, rect.bottom, radius, radius, pillPaint)
-                }
-            }
-
-            
-            val crossProgress = crossFadeProgress.value
-            val oldAlpha = oldPillAlpha.value
-
-            
-            if (oldAlpha > 0.001f) {
-                drawPillAt(oldPillL.value, oldPillR.value, scaleVal = 1f, alphaMult = oldAlpha.coerceIn(0f, 1f))
-            }
-            
-            if (crossProgress < 0.999f) {
-                val newScale = 0.80f + 0.15f * crossProgress
-                drawPillAt(leftFrac.value, rightFrac.value, scaleVal = newScale, alphaMult = crossProgress.coerceIn(0f, 1f))
-            } else {
-                drawPillAt(leftFrac.value, rightFrac.value, scaleVal = pillSpringScale.value, alphaMult = 1f)
-            }
+            drawRoundRect(
+                brush = Brush.verticalGradient(
+                    colors = pillColors,
+                    startY = rectTop,
+                    endY = rectBottom
+                ),
+                topLeft = Offset(centerX - halfW, rectTop),
+                size = Size(halfW * 2f, halfH * 2f),
+                cornerRadius = CornerRadius(halfH, halfH),
+                blendMode = pillBlendMode
+            )
         }
 
-        val centerFrac = (leftFrac.value + rightFrac.value) / 2f
-        val crossProgress = crossFadeProgress.value
-        
-        val oldTabIndex = ((oldPillL.value + oldPillR.value) / 2f * 3f).toInt().coerceIn(0, 2)
-        val influence0 = if (crossProgress < 0.999f) {
-            when (0) {
-                selectedIndex -> crossProgress
-                oldTabIndex -> 1f - crossProgress
-                else -> 0f
+        val tabSize = 1f / NAV_TAB_COUNT
+        val tabInfluence: (Int) -> Float = remember {
+            { index ->
+                val centerFrac = (leftFrac.value + rightFrac.value) / 2f
+                (1f - abs(centerFrac - (index + 0.5f) * tabSize) / tabSize).coerceIn(0f, 1f)
             }
-        } else {
-            (1f - abs(centerFrac - 1f / 6f) / (1f / 3f)).coerceIn(0f, 1f)
         }
-        val influence1 = if (crossProgress < 0.999f) {
-            when (1) {
-                selectedIndex -> crossProgress
-                oldTabIndex -> 1f - crossProgress
-                else -> 0f
-            }
-        } else {
-            (1f - abs(centerFrac - 0.5f) / (1f / 3f)).coerceIn(0f, 1f)
-        }
-        val influence2 = if (crossProgress < 0.999f) {
-            when (2) {
-                selectedIndex -> crossProgress
-                oldTabIndex -> 1f - crossProgress
-                else -> 0f
-            }
-        } else {
-            (1f - abs(centerFrac - 5f / 6f) / (1f / 3f)).coerceIn(0f, 1f)
-        }
+        val inactiveIconTint = FlareTheme.colors.navIconTint
 
         Row(
             modifier = Modifier
@@ -745,25 +748,36 @@ private fun LiquidPillCanvas(
                 .height(NavPanelHeight)
         ) {
             NavTabIcon(
-                outlineRes = R.drawable.ic_nav_settings,
-                filledRes = R.drawable.ic_nav_settings_filled,
-                influence = influence0,
-                accentColor = accentStart,
-                modifier = Modifier.weight(1f)
-            )
-            NavTabIcon(
                 outlineRes = R.drawable.ic_nav_fox,
                 filledRes = R.drawable.ic_nav_fox_filled,
-                influence = influence1,
+                influenceProvider = { tabInfluence(0) },
+                inactiveTint = inactiveIconTint,
                 accentColor = accentStart,
-                modifier = Modifier.weight(1f)
+                modifier = Modifier.weight(1f).fillMaxHeight()
             )
             NavTabIcon(
                 outlineRes = R.drawable.ic_nav_servers,
                 filledRes = R.drawable.ic_nav_servers_filled,
-                influence = influence2,
+                influenceProvider = { tabInfluence(1) },
+                inactiveTint = inactiveIconTint,
                 accentColor = accentStart,
-                modifier = Modifier.weight(1f)
+                modifier = Modifier.weight(1f).fillMaxHeight()
+            )
+            NavTabIcon(
+                outlineRes = R.drawable.ic_nav_settings,
+                filledRes = R.drawable.ic_nav_settings_filled,
+                influenceProvider = { tabInfluence(2) },
+                inactiveTint = inactiveIconTint,
+                accentColor = accentStart,
+                modifier = Modifier.weight(1f).fillMaxHeight()
+            )
+            NavTabIcon(
+                outlineRes = R.drawable.ic_nav_dashboard,
+                filledRes = R.drawable.ic_nav_dashboard_filled,
+                influenceProvider = { tabInfluence(3) },
+                inactiveTint = inactiveIconTint,
+                accentColor = accentStart,
+                modifier = Modifier.weight(1f).fillMaxHeight()
             )
         }
     }
@@ -772,55 +786,50 @@ private fun LiquidPillCanvas(
 
 
 @Composable
-private fun NavTabIcon(
+internal fun NavTabIcon(
     outlineRes: Int,
     filledRes: Int,
-    influence: Float,
+    influenceProvider: () -> Float,
+    inactiveTint: Color,
     accentColor: Color,
     modifier: Modifier
 ) {
-    val scale = 0.88f + 0.12f * influence
-    val filledAlpha = influence
-    val outlineAlpha = 0.45f * (1f - influence)
-
-    val iconColor = androidx.compose.ui.graphics.lerp(
-        start = FlareTheme.colors.navIconTint,
-        stop = accentColor,
-        fraction = influence
-    )
+    val outlinePainter = painterResource(id = outlineRes)
+    val filledPainter = painterResource(id = filledRes)
 
     Box(
-        modifier = modifier.fillMaxHeight(),
+        modifier = modifier,
         contentAlignment = Alignment.Center
     ) {
-        Box(
+        // Drawing icons in Canvas avoids per-frame recomposition and node churn during pill slides
+        Canvas(
             modifier = Modifier
-                .size(56.dp)
+                .size(NavPanelHeight)
                 .padding(16.dp)
-                .graphicsLayer {
-                    this.scaleX = scale
-                    this.scaleY = scale
-                }
         ) {
-            if (outlineAlpha > 0.01f) {
-                Icon(
-                    painter = painterResource(id = outlineRes),
-                    contentDescription = null,
-                    tint = iconColor,
-                    modifier = Modifier
-                        .fillMaxSize()
-                        .graphicsLayer { this.alpha = outlineAlpha }
+            val influence = influenceProvider()
+            val scale = 0.88f + 0.12f * influence
+            val filledAlpha = influence
+            val outlineAlpha = 0.45f * (1f - influence)
+            val colorFilter = ColorFilter.tint(
+                androidx.compose.ui.graphics.lerp(
+                    start = inactiveTint,
+                    stop = accentColor,
+                    fraction = influence
                 )
-            }
-            if (filledAlpha > 0.01f) {
-                Icon(
-                    painter = painterResource(id = filledRes),
-                    contentDescription = null,
-                    tint = iconColor,
-                    modifier = Modifier
-                        .fillMaxSize()
-                        .graphicsLayer { this.alpha = filledAlpha }
-                )
+            )
+
+            withTransform({ scale(scale, scale) }) {
+                if (outlineAlpha > 0.001f) {
+                    with(outlinePainter) {
+                        draw(size = size, alpha = outlineAlpha, colorFilter = colorFilter)
+                    }
+                }
+                if (filledAlpha > 0.001f) {
+                    with(filledPainter) {
+                        draw(size = size, alpha = filledAlpha, colorFilter = colorFilter)
+                    }
+                }
             }
         }
     }
