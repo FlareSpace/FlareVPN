@@ -8,7 +8,11 @@ object V2RayConfigConverter {
     fun convertIfNeeded(json: String, isDoHEnabled: Boolean = true): String {
         val trimmed = json.trim()
         return try {
-            val obj = JSONObject(trimmed)
+            var obj = JSONObject(trimmed)
+            val nested = obj.optJSONObject("config")
+            if (!obj.has("outbounds") && !obj.has("endpoints") && !obj.has("routing") && nested != null) {
+                obj = nested
+            }
             when {
                 isSingBoxFormat(obj) -> SingBoxFixer.fixSingBox(obj)
                 isV2RayFormat(obj) -> convertV2RayToSingBox(obj, isDoHEnabled)
@@ -49,6 +53,17 @@ object V2RayConfigConverter {
         )
 
         val xrayOutbounds = xray.optJSONArray("outbounds") ?: JSONArray()
+        val loopbackInbounds = mutableMapOf<String, String>()
+        for (i in 0 until xrayOutbounds.length()) {
+            val ob = xrayOutbounds.optJSONObject(i) ?: continue
+            if (ob.optString("protocol", "").equals("loopback", ignoreCase = true)) {
+                val tag = ob.optString("tag", "")
+                val inboundTag = ob.optJSONObject("settings")?.optString("inboundTag", "") ?: ""
+                if (tag.isNotEmpty() && inboundTag.isNotEmpty()) {
+                    loopbackInbounds[tag] = inboundTag
+                }
+            }
+        }
         val sbOutbounds = OutboundConverter.convertOutbounds(xrayOutbounds)
 
         OutboundConverter.ensureOutbound(sbOutbounds, "direct")
@@ -80,9 +95,34 @@ object V2RayConfigConverter {
             return definition.tag
         }
 
+        val loopbackInboundTags = loopbackInbounds.values.toSet()
+        val loopbackTargets = mutableMapOf<String, String>()
+        val skippedRules = mutableSetOf<Int>()
+        if (xrayRules != null && loopbackInboundTags.isNotEmpty()) {
+            for (i in 0 until xrayRules.length()) {
+                val xRule = xrayRules.optJSONObject(i) ?: continue
+                if (!isLoopbackDispatchRule(xRule, loopbackInboundTags)) continue
+                val target = ruleTarget(xRule) ?: continue
+                val inboundTags = xRule.optJSONArray("inboundTag") ?: continue
+                for (j in 0 until inboundTags.length()) {
+                    val inboundTag = inboundTags.optString(j, "")
+                    if (inboundTag.isNotEmpty()) {
+                        loopbackTargets.putIfAbsent(inboundTag, target)
+                    }
+                }
+                skippedRules.add(i)
+            }
+        }
+
         val xrayBalancers = xrayRouting?.optJSONArray("balancers")
         val balancerTags = mutableMapOf<String, String>()
-        var firstBalancerTag = ""
+        val balancerDefs = mutableListOf<Triple<String, List<String>, String?>>()
+        val balancerIndex = mutableMapOf<String, Int>()
+        val outboundTags = mutableSetOf<String>()
+        for (k in 0 until sbOutbounds.length()) {
+            val tag = sbOutbounds.optJSONObject(k)?.optString("tag", "") ?: ""
+            if (tag.isNotEmpty()) outboundTags.add(tag)
+        }
         if (xrayBalancers != null) {
             for (i in 0 until xrayBalancers.length()) {
                 val b = xrayBalancers.optJSONObject(i) ?: continue
@@ -97,59 +137,62 @@ object V2RayConfigConverter {
                         for (k in 0 until sbOutbounds.length()) {
                             val ob = sbOutbounds.optJSONObject(k) ?: continue
                             val obTag = ob.optString("tag", "")
-                            if (obTag.contains(sel)) {
+                            if (obTag.startsWith(sel)) {
                                 matchedOutbounds.add(obTag)
                             }
                         }
                     }
                 }
-                if (matchedOutbounds.isNotEmpty()) {
-                    var finalBTag = bTag
-                    for (k in 0 until sbOutbounds.length()) {
-                        val ob = sbOutbounds.optJSONObject(k)
-                        if (ob?.optString("tag") == finalBTag) {
-                            finalBTag = "${bTag}-urltest"
-                            break
-                        }
-                    }
-                    val urltestOb = JSONObject().apply {
-                        put("type", "urltest")
-                        put("tag", finalBTag)
-                        put("outbounds", JSONArray().apply {
-                            matchedOutbounds.forEach { put(it) }
-                        })
-                        put("url", "http://www.gstatic.com/generate_204")
-                        put("interval", "3m")
-                        put("tolerance", 50)
-                    }
-                    sbOutbounds.put(urltestOb)
-                    balancerTags[bTag] = finalBTag
-                    if (firstBalancerTag.isEmpty()) {
-                        firstBalancerTag = finalBTag
-                    }
-                }
+                val fallback = b.optString("fallbackTag", "").takeIf { it.isNotEmpty() }
+                balancerIndex[bTag] = balancerDefs.size
+                balancerDefs.add(Triple(bTag, matchedOutbounds.toList(), fallback))
             }
+        }
+
+        val probeUrl = xray.optJSONObject("burstObservatory")
+            ?.optJSONObject("pingConfig")
+            ?.optString("destination", "")
+            ?.takeIf { it.startsWith("http://") || it.startsWith("https://") }
+            ?: "http://www.gstatic.com/generate_204"
+
+        for (i in balancerDefs.indices) {
+            val expanded = linkedSetOf<String>()
+            val visitedBalancers = mutableSetOf<Int>()
+            expandBalancerMembers(
+                i,
+                balancerDefs,
+                balancerIndex,
+                outboundTags,
+                loopbackInbounds,
+                loopbackTargets,
+                expanded,
+                visitedBalancers
+            )
+            if (expanded.isEmpty()) continue
+            val bTag = balancerDefs[i].first
+            val finalBTag = if (bTag in outboundTags) "${bTag}-urltest" else bTag
+            val urltestOb = JSONObject().apply {
+                put("type", "urltest")
+                put("tag", finalBTag)
+                put("outbounds", JSONArray().apply {
+                    expanded.forEach { put(it) }
+                })
+                put("url", probeUrl)
+                put("interval", "3m")
+                put("tolerance", 50)
+            }
+            sbOutbounds.put(urltestOb)
+            balancerTags[bTag] = finalBTag
         }
 
         if (xrayRules != null) {
             for (i in 0 until xrayRules.length()) {
+                if (i in skippedRules) continue
                 val xRule = xrayRules.optJSONObject(i) ?: continue
-                val outboundTag = xRule.optString("outboundTag", xRule.optString("outbound", ""))
-                val balancerTag = xRule.optString("balancerTag", "")
-                val rawActualOutTag = if (balancerTag.isNotEmpty() && balancerTags.containsKey(balancerTag)) {
-                    balancerTags[balancerTag] ?: balancerTag
-                } else if (balancerTag.isNotEmpty()) {
-                    balancerTag
-                } else {
-                    outboundTag
-                }
-                if (rawActualOutTag.isEmpty()) continue
-                val actualOutTag = when {
-                    rawActualOutTag.equals("direct", ignoreCase = true) -> "direct"
-                    rawActualOutTag.equals("block", ignoreCase = true) -> "block"
-                    rawActualOutTag.equals("dns", ignoreCase = true) -> "dns"
-                    else -> rawActualOutTag
-                }
+                val target = ruleTarget(xRule) ?: continue
+                val resolvedTarget = resolveLoopbackTarget(target, loopbackInbounds, loopbackTargets)
+                val rawActualOutTag = balancerTags[resolvedTarget] ?: resolvedTarget
+                val actualOutTag = normalizeTag(rawActualOutTag)
 
                 val sbRule = JSONObject()
                 var hasContent = false
@@ -236,7 +279,7 @@ object V2RayConfigConverter {
                     val portInts   = JSONArray()
                     val portRanges = JSONArray()
                     for (p in port.split(",").map { it.trim() }.filter { it.isNotEmpty() }) {
-                        if (p.contains("-")) portRanges.put(p)
+                        if (p.contains("-")) portRanges.put(p.replace('-', ':'))
                         else p.toIntOrNull()?.let { portInts.put(it) }
                     }
                     if (portInts.length()   > 0) { sbRule.put("port",       portInts);   hasContent = true }
@@ -474,6 +517,81 @@ object V2RayConfigConverter {
         sb.put("route", sbRoute)
 
         return sb.toString(2).replace("\\/", "/")
+    }
+
+    private fun normalizeTag(tag: String): String = when {
+        tag.equals("direct", ignoreCase = true) -> "direct"
+        tag.equals("block", ignoreCase = true) -> "block"
+        tag.equals("dns", ignoreCase = true) -> "dns"
+        else -> tag
+    }
+
+    private fun ruleTarget(rule: JSONObject): String? {
+        return rule.optString("balancerTag", "").takeIf { it.isNotEmpty() }
+            ?: rule.optString("outboundTag", "").takeIf { it.isNotEmpty() }
+            ?: rule.optString("outbound", "").takeIf { it.isNotEmpty() }
+    }
+
+    private fun isLoopbackDispatchRule(rule: JSONObject, loopbackInbounds: Set<String>): Boolean {
+        val inboundTags = rule.optJSONArray("inboundTag") ?: return false
+        if (inboundTags.length() == 0) return false
+        for (i in 0 until inboundTags.length()) {
+            if (inboundTags.optString(i, "") !in loopbackInbounds) return false
+        }
+        val allowedKeys = setOf("type", "ruleTag", "inboundTag", "outboundTag", "outbound", "balancerTag")
+        val keys = rule.keys()
+        while (keys.hasNext()) {
+            if (keys.next() !in allowedKeys) return false
+        }
+        return true
+    }
+
+    private fun resolveLoopbackTarget(
+        target: String,
+        loopbackInbounds: Map<String, String>,
+        loopbackTargets: Map<String, String>
+    ): String {
+        var current = target
+        val visited = mutableSetOf<String>()
+        while (visited.add(current)) {
+            val inboundTag = loopbackInbounds[current] ?: break
+            current = loopbackTargets[inboundTag] ?: break
+        }
+        return current
+    }
+
+    private fun expandBalancerMembers(
+        index: Int,
+        balancerDefs: List<Triple<String, List<String>, String?>>,
+        balancerIndex: Map<String, Int>,
+        outboundTags: Set<String>,
+        loopbackInbounds: Map<String, String>,
+        loopbackTargets: Map<String, String>,
+        expanded: MutableSet<String>,
+        visitedBalancers: MutableSet<Int>
+    ) {
+        if (!visitedBalancers.add(index)) return
+        expanded.addAll(balancerDefs[index].second)
+        val fallback = balancerDefs[index].third ?: return
+        val resolved = resolveLoopbackTarget(fallback, loopbackInbounds, loopbackTargets)
+        val nextIndex = balancerIndex[resolved]
+        if (nextIndex != null) {
+            expandBalancerMembers(
+                nextIndex,
+                balancerDefs,
+                balancerIndex,
+                outboundTags,
+                loopbackInbounds,
+                loopbackTargets,
+                expanded,
+                visitedBalancers
+            )
+        } else {
+            val normalized = normalizeTag(resolved)
+            if (normalized in outboundTags) {
+                expanded.add(normalized)
+            }
+        }
     }
 
     private fun setRuleOutbound(rule: JSONObject, outboundTag: String) {

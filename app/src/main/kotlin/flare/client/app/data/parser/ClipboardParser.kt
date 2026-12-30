@@ -314,9 +314,13 @@ object ClipboardParser {
     }
 
     private fun extractNameFromJson(context: Context, json: JSONObject): String {
-        return json.optString("remarks").takeIf { it.isNotBlank() }
-            ?: json.optString("tag").takeIf { it.isNotBlank() }
-            ?: json.optJSONArray("outbounds")?.optJSONObject(0)?.let {
+        val nested = json.optJSONObject("config")
+        val target = if (!json.has("outbounds") && !json.has("routing") && nested != null) nested else json
+        return target.optString("remarks").takeIf { it.isNotBlank() }
+            ?: json.optString("remarks").takeIf { it.isNotBlank() }
+            ?: json.optString("name").takeIf { it.isNotBlank() }
+            ?: target.optString("tag").takeIf { it.isNotBlank() }
+            ?: target.optJSONArray("outbounds")?.optJSONObject(0)?.let {
                 it.optString("tag").takeIf { tag -> tag.isNotBlank() && tag != "proxy" }
                     ?: it.optString("server").takeIf { srv -> srv.isNotBlank() }
             }

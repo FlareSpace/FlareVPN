@@ -531,6 +531,10 @@ object ProtocolConverters {
                     tls.put("reality", realityObj)
                 }
             }
+            val type = sbOb.optString("type")
+            if (type !in setOf("hysteria", "hysteria2", "tuic") && network != "quic" && hasTcpFragment(stream)) {
+                tls.put("fragment", true)
+            }
             sbOb.put("tls", tls)
         }
 
@@ -705,6 +709,23 @@ object ProtocolConverters {
                 else -> target.put(xhttpExtraKeys[key] ?: key, extra.get(key))
             }
         }
+    }
+
+    private fun hasTcpFragment(stream: JSONObject): Boolean {
+        val masks = stream.optJSONObject("finalmask")?.optJSONArray("tcp") ?: return false
+        if (masks.length() == 0) return false
+        for (i in 0 until masks.length()) {
+            val mask = masks.optJSONObject(i) ?: return false
+            if (!mask.optString("type").equals("fragment", ignoreCase = true)) return false
+            val settings = mask.optJSONObject("settings")
+            if (settings != null && settings.has("packets") && !settings.isNull("packets")) {
+                val packets = settings.opt("packets") as? String ?: return false
+                if (packets.isNotEmpty() && !packets.equals("tlshello", ignoreCase = true)) {
+                    return false
+                }
+            }
+        }
+        return true
     }
 
     private fun sanitizeSni(sni: String): String {
