@@ -70,6 +70,7 @@ class SettingsViewModel : ViewModel() {
     var composeBestProfileInterval by mutableStateOf("1800")
     var composeIsBestProfileOnlyConnected by mutableStateOf(false)
     var composeIsAdaptiveTunnelEnabled by mutableStateOf(false)
+    var composeIsSortRespondingServersFirst by mutableStateOf(true)
     var composeIsUpdateCheckEnabled by mutableStateOf(true)
     var composeUpdateFrequency by mutableStateOf("weekly")
 
@@ -136,6 +137,7 @@ class SettingsViewModel : ViewModel() {
         composeBestProfileInterval = settings.bestProfileInterval
         composeIsBestProfileOnlyConnected = settings.isBestProfileOnlyIfConnected
         composeIsAdaptiveTunnelEnabled = settings.isAdaptiveTunnelEnabled
+        composeIsSortRespondingServersFirst = settings.isSortRespondingServersFirst
         composeIsUpdateCheckEnabled = settings.isUpdateCheckEnabled
         composeUpdateFrequency = settings.updateCheckFrequency
         composeAppLanguage = settings.appLanguage

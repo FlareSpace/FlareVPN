@@ -54,6 +54,12 @@ object PingHelper {
     fun clearPings() {
         _pingStates.value = emptyMap()
     }
+
+    fun removePingStates(profileIds: Collection<Long>) {
+        if (profileIds.isEmpty()) return
+        val ids = profileIds.toSet()
+        _pingStates.update { it - ids }
+    }
     private const val PROXY_PING_BATCH_SIZE = 150
     private const val PROXY_PING_PARALLELISM = 24
 

@@ -371,6 +371,12 @@ internal fun NavGraphBuilder.flareSettingsGraph(
                     settings.pingTimeout = timeout
                     settingsViewModel.composePingTimeout = timeout
                 },
+                isSortRespondingServersFirst = settingsViewModel.composeIsSortRespondingServersFirst,
+                onSortRespondingServersFirstChange = {
+                    settings.isSortRespondingServersFirst = it
+                    settingsViewModel.composeIsSortRespondingServersFirst = it
+                    profilesViewModel.setSortRespondingServersFirst(it)
+                },
                 onBack = { navController.popBackStack() },
                 accentColor = settingsViewModel.composeAccentColor,
                 hazeState = localHazeState

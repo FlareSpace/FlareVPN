@@ -57,6 +57,7 @@ class ProfilesViewModel(application: Application) : AndroidViewModel(application
 
     private val settings by lazy { SettingsManager(application) }
     private val mergedSubIds = MutableStateFlow<Set<Long>>(emptySet())
+    private val sortRespondingFirst = MutableStateFlow(true)
 
     private val expandedSubs = MutableStateFlow<Set<Long>>(emptySet())
     private val _refreshingSubs = MutableStateFlow<Set<Long>>(emptySet())
@@ -108,6 +109,7 @@ class ProfilesViewModel(application: Application) : AndroidViewModel(application
 
     private fun initialize() {
         mergedSubIds.value = settings.mergedSubscriptionIds.mapNotNull { it.toLongOrNull() }.toSet()
+        sortRespondingFirst.value = settings.isSortRespondingServersFirst
 
         viewModelScope.launch {
             repository.getAllProfiles().collect { profiles ->
@@ -137,7 +139,8 @@ class ProfilesViewModel(application: Application) : AndroidViewModel(application
                 _selectedProfileId,
                 pingStates,
                 _refreshingSubs,
-                mergedSubIds
+                mergedSubIds,
+                sortRespondingFirst
             ) { args ->
                 @Suppress("UNCHECKED_CAST")
                 val subs = args[0] as List<SubscriptionEntity>
@@ -152,6 +155,7 @@ class ProfilesViewModel(application: Application) : AndroidViewModel(application
                 val refreshing = args[5] as Set<Long>
                 @Suppress("UNCHECKED_CAST")
                 val merged = args[6] as Set<Long>
+                val sortResponding = args[7] as Boolean
 
                 val profilesBySub = allProfiles.groupBy { it.subscriptionId }
                 val standalone = allProfiles.filter { it.subscriptionId == null }
@@ -159,7 +163,7 @@ class ProfilesViewModel(application: Application) : AndroidViewModel(application
                 val activeMergedIds = merged.intersect(subs.map { it.id }.toSet())
                 val mergedProfiles = allProfiles.filter { it.subscriptionId in activeMergedIds }
 
-                buildDisplayList(subs, standalone, mergedProfiles, activeMergedIds, profilesBySub, expanded, selId, pings, refreshing)
+                buildDisplayList(subs, standalone, mergedProfiles, activeMergedIds, profilesBySub, expanded, selId, pings, refreshing, sortResponding)
             }
                 .onEach { items ->
                     _displayItems.value = items
@@ -171,6 +175,23 @@ class ProfilesViewModel(application: Application) : AndroidViewModel(application
         }
     }
 
+    fun setSortRespondingServersFirst(enabled: Boolean) {
+        sortRespondingFirst.value = enabled
+    }
+
+    private fun sortProfilesByPing(
+        profiles: List<ProfileSummary>,
+        pings: Map<Long, PingState>,
+        sortResponding: Boolean
+    ): List<ProfileSummary> {
+        if (!sortResponding) return profiles
+        val (responding, others) = profiles.partition { profile ->
+            val state = pings[profile.id]
+            state is PingState.Result && !state.isError && state.latency >= 0L
+        }
+        return if (responding.isEmpty()) profiles else responding + others
+    }
+
     private fun buildDisplayList(
         subs: List<SubscriptionEntity>,
         standalone: List<ProfileSummary>,
@@ -180,7 +201,8 @@ class ProfilesViewModel(application: Application) : AndroidViewModel(application
         expanded: Set<Long>,
         selId: Long?,
         pings: Map<Long, PingState>,
-        refreshing: Set<Long>
+        refreshing: Set<Long>,
+        sortResponding: Boolean
     ): List<DisplayItem> {
         val settings = SettingsManager(getApplication())
         val allSubs = subs.toMutableList()
@@ -239,18 +261,19 @@ class ProfilesViewModel(application: Application) : AndroidViewModel(application
                     actualExpanded.add(VIRTUAL_SUB_ID)
                 }
                 val isRefreshing = VIRTUAL_SUB_ID in refreshing
-                val totalProfiles = standalone.size
-                val loadingProfiles = standalone.count { pings[it.id] is PingState.Loading }
-                val checkedProfiles = standalone.count { pings[it.id] is PingState.Result }
+                val orderedStandalone = sortProfilesByPing(standalone, pings, sortResponding)
+                val totalProfiles = orderedStandalone.size
+                val loadingProfiles = orderedStandalone.count { pings[it.id] is PingState.Loading }
+                val checkedProfiles = orderedStandalone.count { pings[it.id] is PingState.Result }
                 val isPinging = loadingProfiles > 0
                 val pingProgressText = if (isPinging) "$checkedProfiles/$totalProfiles" else ""
                 items += DisplayItem.SubscriptionItem(
-                    sub, standalone, isExpanded, isRefreshing, isPinging, pingProgressText,
+                    sub, orderedStandalone, isExpanded, isRefreshing, isPinging, pingProgressText,
                     if (isExpanded) DisplayItem.CornerType.TOP else DisplayItem.CornerType.ALL
                 )
                 if (isExpanded) {
-                    standalone.forEachIndexed { i, p ->
-                        items += DisplayItem.ProfileItem(p, p.id == selId, pings[p.id] ?: PingState.None, if (i == standalone.size - 1) DisplayItem.CornerType.BOTTOM else DisplayItem.CornerType.NONE)
+                    orderedStandalone.forEachIndexed { i, p ->
+                        items += DisplayItem.ProfileItem(p, p.id == selId, pings[p.id] ?: PingState.None, if (i == orderedStandalone.size - 1) DisplayItem.CornerType.BOTTOM else DisplayItem.CornerType.NONE)
                     }
                 }
             } else if (sub.id == MERGED_SUB_ID) {
@@ -259,39 +282,41 @@ class ProfilesViewModel(application: Application) : AndroidViewModel(application
                     actualExpanded.add(MERGED_SUB_ID)
                 }
                 val isRefreshing = MERGED_SUB_ID in refreshing
-                val totalProfiles = mergedProfiles.size
-                val loadingProfiles = mergedProfiles.count { pings[it.id] is PingState.Loading }
-                val checkedProfiles = mergedProfiles.count { pings[it.id] is PingState.Result }
+                val orderedMerged = sortProfilesByPing(mergedProfiles, pings, sortResponding)
+                val totalProfiles = orderedMerged.size
+                val loadingProfiles = orderedMerged.count { pings[it.id] is PingState.Loading }
+                val checkedProfiles = orderedMerged.count { pings[it.id] is PingState.Result }
                 val isPinging = loadingProfiles > 0
                 val pingProgressText = if (isPinging) "$checkedProfiles/$totalProfiles" else ""
                 items += DisplayItem.SubscriptionItem(
-                    sub, mergedProfiles, isExpanded, isRefreshing, isPinging, pingProgressText,
+                    sub, orderedMerged, isExpanded, isRefreshing, isPinging, pingProgressText,
                     if (isExpanded) DisplayItem.CornerType.TOP else DisplayItem.CornerType.ALL
                 )
                 if (isExpanded) {
-                    mergedProfiles.forEachIndexed { i, p ->
-                        items += DisplayItem.ProfileItem(p, p.id == selId, pings[p.id] ?: PingState.None, if (i == mergedProfiles.size - 1) DisplayItem.CornerType.BOTTOM else DisplayItem.CornerType.NONE)
+                    orderedMerged.forEachIndexed { i, p ->
+                        items += DisplayItem.ProfileItem(p, p.id == selId, pings[p.id] ?: PingState.None, if (i == orderedMerged.size - 1) DisplayItem.CornerType.BOTTOM else DisplayItem.CornerType.NONE)
                     }
                 }
             } else {
                 val subProfiles = profilesBySub[sub.id] ?: emptyList()
+                val orderedSubProfiles = sortProfilesByPing(subProfiles, pings, sortResponding)
                 val isExpanded = sub.id in expanded
                 if (isExpanded) {
                     actualExpanded.add(sub.id)
                 }
                 val isRefreshing = sub.id in refreshing
-                val totalProfiles = subProfiles.size
-                val loadingProfiles = subProfiles.count { pings[it.id] is PingState.Loading }
-                val checkedProfiles = subProfiles.count { pings[it.id] is PingState.Result }
+                val totalProfiles = orderedSubProfiles.size
+                val loadingProfiles = orderedSubProfiles.count { pings[it.id] is PingState.Loading }
+                val checkedProfiles = orderedSubProfiles.count { pings[it.id] is PingState.Result }
                 val isPinging = loadingProfiles > 0
                 val pingProgressText = if (isPinging) "$checkedProfiles/$totalProfiles" else ""
                 items += DisplayItem.SubscriptionItem(
-                    sub, subProfiles, isExpanded, isRefreshing, isPinging, pingProgressText,
+                    sub, orderedSubProfiles, isExpanded, isRefreshing, isPinging, pingProgressText,
                     if (isExpanded) DisplayItem.CornerType.TOP else DisplayItem.CornerType.ALL
                 )
                 if (isExpanded) {
-                    subProfiles.forEachIndexed { i, p ->
-                        items += DisplayItem.ProfileItem(p, p.id == selId, pings[p.id] ?: PingState.None, if (i == subProfiles.size - 1) DisplayItem.CornerType.BOTTOM else DisplayItem.CornerType.NONE)
+                    orderedSubProfiles.forEachIndexed { i, p ->
+                        items += DisplayItem.ProfileItem(p, p.id == selId, pings[p.id] ?: PingState.None, if (i == orderedSubProfiles.size - 1) DisplayItem.CornerType.BOTTOM else DisplayItem.CornerType.NONE)
                     }
                 }
             }
@@ -379,6 +404,7 @@ class ProfilesViewModel(application: Application) : AndroidViewModel(application
         val hwid = settings.getHardwareId()
         val model = settings.getDeviceModel()
         val osVersion = settings.getOsVersion()
+        val oldProfileIdsBySub = repository.getAllProfiles().first().groupBy({ it.subscriptionId }, { it.id })
         
         coroutineScope {
             val deferreds = subsToUpdate.map { sub ->
@@ -390,6 +416,7 @@ class ProfilesViewModel(application: Application) : AndroidViewModel(application
                         }
                         if (result is ClipboardParser.ParseResult.Subscription) {
                             repository.replaceSubscriptionProfiles(sub.id, result.profiles)
+                            PingHelper.removePingStates(oldProfileIdsBySub[sub.id].orEmpty())
                             repository.updateSubscription(result.subscription.copy(id = sub.id, pinned = sub.pinned))
                             true
                         } else {
@@ -445,6 +472,7 @@ class ProfilesViewModel(application: Application) : AndroidViewModel(application
         val hwid = settings.getHardwareId()
         val model = settings.getDeviceModel()
         val osVersion = settings.getOsVersion()
+        val oldProfileIdsBySub = repository.getAllProfiles().first().groupBy({ it.subscriptionId }, { it.id })
         
         coroutineScope {
             val deferreds = subs.map { sub ->
@@ -456,6 +484,7 @@ class ProfilesViewModel(application: Application) : AndroidViewModel(application
                         }
                         if (result is ClipboardParser.ParseResult.Subscription) {
                             repository.replaceSubscriptionProfiles(sub.id, result.profiles)
+                            PingHelper.removePingStates(oldProfileIdsBySub[sub.id].orEmpty())
                             repository.updateSubscription(result.subscription.copy(id = sub.id, pinned = sub.pinned))
                             true
                         } else {
@@ -519,11 +548,13 @@ class ProfilesViewModel(application: Application) : AndroidViewModel(application
             val osVersion = settings.getOsVersion()
             try {
                 val selectedBefore = repository.getSelectedProfile()
+                val oldProfileIds = repository.getAllProfiles().first().filter { it.subscriptionId == sub.id }.map { it.id }
                 val result = withTimeoutOrNull(settings.subUpdateTimeout * 1000L + 2000L) {
                     ClipboardParser.parse(app, sub.url, hwid, model, osVersion, settings.subUserAgent, settings.subUpdateTimeout)
                 }
                 if (result is ClipboardParser.ParseResult.Subscription) {
                     repository.replaceSubscriptionProfiles(sub.id, result.profiles)
+                    PingHelper.removePingStates(oldProfileIds)
                     repository.updateSubscription(result.subscription.copy(id = sub.id, pinned = sub.pinned))
                     if (selectedBefore != null) {
                         if (selectedBefore.subscriptionId == sub.id) {

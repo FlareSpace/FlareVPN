@@ -60,6 +60,8 @@ fun PingSettingsScreen(
     onPingStyleClick: (String) -> Unit,
     pingTimeout: Int,
     onPingTimeoutChange: (Int) -> Unit,
+    isSortRespondingServersFirst: Boolean,
+    onSortRespondingServersFirstChange: (Boolean) -> Unit,
     onBack: () -> Unit,
     accentColor: Color = FlareTheme.colors.accent,
     hazeState: HazeState
@@ -280,6 +282,20 @@ fun PingSettingsScreen(
                     color = FlareTheme.colors.textSecondary.copy(alpha = 0.7f),
                     modifier = Modifier.padding(start = 4.dp, top = 8.dp, bottom = 24.dp)
                 )
+
+                FlareSectionHeader(text = I18n.strings.settings_header_sorting)
+
+                Column(modifier = Modifier.clip(RoundedCornerShape(20.dp))) {
+                    FlareSettingsToggleItem(
+                        title = I18n.strings.settings_label_sort_responding_first,
+                        checked = isSortRespondingServersFirst,
+                        onCheckedChange = onSortRespondingServersFirstChange,
+                        hazeState = hazeState,
+                        description = I18n.strings.settings_desc_sort_responding_first,
+                        accentColor = accentColor,
+                        cornerType = flare.client.app.data.model.DisplayItem.CornerType.ALL
+                    )
+                }
             }
         }
 

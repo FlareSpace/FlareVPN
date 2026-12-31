@@ -49,6 +49,7 @@ interface SettingsStrings {
     val settings_header_appearance: String
     val settings_header_autostart: String
     val settings_header_best_profile: String
+    val settings_header_sorting: String
     val settings_header_hwid: String
     val settings_header_logging: String
     val settings_header_notifications: String
@@ -65,6 +66,8 @@ interface SettingsStrings {
     val settings_item_subscriptions: String
     val settings_item_theme: String
     val settings_label_adaptive_tunnel: String
+    val settings_label_sort_responding_first: String
+    val settings_desc_sort_responding_first: String
     val settings_label_auto_update: String
     val settings_desc_auto_update: String
     val settings_label_autostart: String
@@ -360,6 +363,7 @@ object RuSettingsStrings : SettingsStrings {
     override val settings_header_appearance : String = "Оформление"
     override val settings_header_autostart : String = "Автозапуск"
     override val settings_header_best_profile : String = "Управление профилями"
+    override val settings_header_sorting : String = "Сортировка"
     override val settings_header_hwid : String = "Управление данными"
     override val settings_header_logging : String = "Логирование"
     override val settings_header_notifications : String = "Уведомления"
@@ -376,6 +380,8 @@ object RuSettingsStrings : SettingsStrings {
     override val settings_item_subscriptions : String = "Подписки"
     override val settings_item_theme : String = "Персонализация"
     override val settings_label_adaptive_tunnel : String = "Адаптивный туннель"
+    override val settings_label_sort_responding_first : String = "Отвечающие серверы сверху"
+    override val settings_desc_sort_responding_first : String = "Серверы, ответившие на пинг без таймаута и ошибок, поднимаются вверх. При обновлении подписки порядок сбрасывается."
     override val settings_label_auto_update : String = "Автообновление"
     override val settings_desc_auto_update : String = "Принудительно обновляет все подписки с заданным интервалом, например, раз в 3600 секунд."
     override val settings_label_autostart : String = "Создавать туннель при запуске приложения"
@@ -671,6 +677,7 @@ object EnSettingsStrings : SettingsStrings {
     override val settings_header_appearance : String = "Appearance"
     override val settings_header_autostart : String = "Autostart"
     override val settings_header_best_profile : String = "Profile management"
+    override val settings_header_sorting : String = "Sorting"
     override val settings_header_hwid : String = "Data management"
     override val settings_header_logging : String = "Logging"
     override val settings_header_notifications : String = "Notifications"
@@ -687,6 +694,8 @@ object EnSettingsStrings : SettingsStrings {
     override val settings_item_subscriptions : String = "Subscriptions"
     override val settings_item_theme : String = "Personalization"
     override val settings_label_adaptive_tunnel : String = "Adaptive Tunnel"
+    override val settings_label_sort_responding_first : String = "Working servers first"
+    override val settings_desc_sort_responding_first : String = "Servers that respond to ping without timeout or errors move to the top. Updating a subscription resets the order to default."
     override val settings_label_auto_update : String = "Auto-update"
     override val settings_desc_auto_update : String = "Forces updates of all subscriptions at the specified interval, for example, once every 3600 seconds"
     override val settings_label_autostart : String = "Create tunnel on app launch"

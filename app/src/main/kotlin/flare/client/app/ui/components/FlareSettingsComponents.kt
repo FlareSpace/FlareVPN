@@ -23,12 +23,17 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
+import androidx.compose.foundation.text.InlineTextContent
+import androidx.compose.foundation.text.appendInlineContent
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.text.Placeholder
+import androidx.compose.ui.text.PlaceholderVerticalAlign
 import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextAlign
@@ -303,56 +308,77 @@ fun FlareSettingsToggleItem(
                     }
                 }
 
+                val startPadding = if (icon != 0) { if (iconBgColor != Color.Unspecified) 12.dp else 16.dp } else 0.dp
                 Row(
                     modifier = Modifier.weight(1f),
                     verticalAlignment = Alignment.CenterVertically
                 ) {
-                    Text(
-                        text = title,
-                        fontFamily = GeologicaRegular,
-                        fontSize = 16.sp,
-                        color = FlareTheme.colors.textPrimary,
-                        modifier = Modifier
-                            .weight(1f, fill = false)
-                            .padding(start = if (icon != 0) { if (iconBgColor != Color.Unspecified) 12.dp else 16.dp } else 0.dp)
-                    )
-
                     if (description != null) {
-                        Box {
-                            if (useGlassTooltipButton) {
+                        val annotatedTitle = buildAnnotatedString {
+                            append(title)
+                            append('\u00A0')
+                            appendInlineContent("tooltip", "[i]")
+                        }
+                        val inlineContent = mapOf(
+                            "tooltip" to InlineTextContent(
+                                Placeholder(
+                                    width = 22.sp,
+                                    height = 20.sp,
+                                    placeholderVerticalAlign = PlaceholderVerticalAlign.Center
+                                )
+                            ) {
                                 Box(
-                                    modifier = Modifier
-                                        .padding(start = 4.dp)
-                                        .size(32.dp),
+                                    modifier = Modifier.fillMaxSize(),
                                     contentAlignment = Alignment.Center
                                 ) {
-                                    FlareGlassButton(
-                                        onClick = { showTooltip = true },
-                                        modifier = Modifier.size(18.dp)
-                                    ) {
-                                        Icon(
-                                            painter = painterResource(R.drawable.ic_info_i),
-                                            contentDescription = null,
-                                            tint = FlareTheme.colors.textPrimary,
-                                            modifier = Modifier.size(10.dp)
+                                    if (useGlassTooltipButton) {
+                                        FlareGlassButton(
+                                            onClick = { showTooltip = true },
+                                            modifier = Modifier.size(18.dp)
+                                        ) {
+                                            Icon(
+                                                painter = painterResource(R.drawable.ic_info_i),
+                                                contentDescription = null,
+                                                tint = FlareTheme.colors.textPrimary,
+                                                modifier = Modifier.size(10.dp)
+                                            )
+                                        }
+                                    } else {
+                                        FlareInfoIconButton(
+                                            onClick = { showTooltip = true },
+                                            color = accentColor
                                         )
                                     }
+
+                                    FlareGlassTooltip(
+                                        expanded = showTooltip && hazeState != null,
+                                        onDismissRequest = { showTooltip = false },
+                                        text = description,
+                                        hazeState = hazeState
+                                    )
                                 }
-                            } else {
-                                FlareInfoIconButton(
-                                    onClick = { showTooltip = true },
-                                    modifier = Modifier.padding(start = 4.dp),
-                                    color = accentColor
-                                )
                             }
-                            
-                            FlareGlassTooltip(
-                                expanded = showTooltip && hazeState != null,
-                                onDismissRequest = { showTooltip = false },
-                                text = description,
-                                hazeState = hazeState
-                            )
-                        }
+                        )
+                        Text(
+                            text = annotatedTitle,
+                            inlineContent = inlineContent,
+                            fontFamily = GeologicaRegular,
+                            fontSize = 16.sp,
+                            color = FlareTheme.colors.textPrimary,
+                            modifier = Modifier
+                                .weight(1f, fill = false)
+                                .padding(start = startPadding, end = 8.dp)
+                        )
+                    } else {
+                        Text(
+                            text = title,
+                            fontFamily = GeologicaRegular,
+                            fontSize = 16.sp,
+                            color = FlareTheme.colors.textPrimary,
+                            modifier = Modifier
+                                .weight(1f, fill = false)
+                                .padding(start = startPadding)
+                        )
                     }
                 }
 
@@ -442,56 +468,77 @@ fun FlareSettingsValueItem(
                     }
                 }
 
+                val startPadding = if (icon != 0) { if (iconBgColor != Color.Unspecified) 12.dp else 16.dp } else 0.dp
                 Row(
                     modifier = Modifier.weight(1f),
                     verticalAlignment = Alignment.CenterVertically
                 ) {
-                    Text(
-                        text = title,
-                        fontFamily = GeologicaRegular,
-                        fontSize = 16.sp,
-                        color = FlareTheme.colors.textPrimary,
-                        modifier = Modifier
-                            .weight(1f, fill = false)
-                            .padding(start = if (icon != 0) { if (iconBgColor != Color.Unspecified) 12.dp else 16.dp } else 0.dp)
-                    )
-
                     if (description != null) {
-                        Box {
-                            if (useGlassTooltipButton) {
+                        val annotatedTitle = buildAnnotatedString {
+                            append(title)
+                            append('\u00A0')
+                            appendInlineContent("tooltip", "[i]")
+                        }
+                        val inlineContent = mapOf(
+                            "tooltip" to InlineTextContent(
+                                Placeholder(
+                                    width = 22.sp,
+                                    height = 20.sp,
+                                    placeholderVerticalAlign = PlaceholderVerticalAlign.Center
+                                )
+                            ) {
                                 Box(
-                                    modifier = Modifier
-                                        .padding(start = 4.dp)
-                                        .size(32.dp),
+                                    modifier = Modifier.fillMaxSize(),
                                     contentAlignment = Alignment.Center
                                 ) {
-                                    FlareGlassButton(
-                                        onClick = { showTooltip = true },
-                                        modifier = Modifier.size(18.dp)
-                                    ) {
-                                        Icon(
-                                            painter = painterResource(R.drawable.ic_info_i),
-                                            contentDescription = null,
-                                            tint = FlareTheme.colors.textPrimary,
-                                            modifier = Modifier.size(10.dp)
+                                    if (useGlassTooltipButton) {
+                                        FlareGlassButton(
+                                            onClick = { showTooltip = true },
+                                            modifier = Modifier.size(18.dp)
+                                        ) {
+                                            Icon(
+                                                painter = painterResource(R.drawable.ic_info_i),
+                                                contentDescription = null,
+                                                tint = FlareTheme.colors.textPrimary,
+                                                modifier = Modifier.size(10.dp)
+                                            )
+                                        }
+                                    } else {
+                                        FlareInfoIconButton(
+                                            onClick = { showTooltip = true },
+                                            color = accentColor
                                         )
                                     }
+
+                                    FlareGlassTooltip(
+                                        expanded = showTooltip && hazeState != null,
+                                        onDismissRequest = { showTooltip = false },
+                                        text = description,
+                                        hazeState = hazeState
+                                    )
                                 }
-                            } else {
-                                FlareInfoIconButton(
-                                    onClick = { showTooltip = true },
-                                    modifier = Modifier.padding(start = 4.dp),
-                                    color = accentColor
-                                )
                             }
-                            
-                            FlareGlassTooltip(
-                                expanded = showTooltip && hazeState != null,
-                                onDismissRequest = { showTooltip = false },
-                                text = description,
-                                hazeState = hazeState
-                            )
-                        }
+                        )
+                        Text(
+                            text = annotatedTitle,
+                            inlineContent = inlineContent,
+                            fontFamily = GeologicaRegular,
+                            fontSize = 16.sp,
+                            color = FlareTheme.colors.textPrimary,
+                            modifier = Modifier
+                                .weight(1f, fill = false)
+                                .padding(start = startPadding, end = 8.dp)
+                        )
+                    } else {
+                        Text(
+                            text = title,
+                            fontFamily = GeologicaRegular,
+                            fontSize = 16.sp,
+                            color = FlareTheme.colors.textPrimary,
+                            modifier = Modifier
+                                .weight(1f, fill = false)
+                                .padding(start = startPadding)
+                        )
                     }
                 }
 

@@ -273,6 +273,10 @@ class SettingsManager(private val context: Context) {
         get() = prefs.getBoolean("adaptive_tunnel_enabled", false)
         set(value) = prefs.edit().putBoolean("adaptive_tunnel_enabled", value).apply()
 
+    var isSortRespondingServersFirst: Boolean
+        get() = prefs.getBoolean("sort_responding_servers_first", true)
+        set(value) = prefs.edit().putBoolean("sort_responding_servers_first", value).apply()
+
     var isBestProfileNotificationEnabled: Boolean
         get() = prefs.getBoolean("best_profile_notification_enabled", false)
         set(value) = prefs.edit().putBoolean("best_profile_notification_enabled", value).apply()
